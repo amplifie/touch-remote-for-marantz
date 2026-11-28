@@ -223,6 +223,20 @@ button.pill.gold .pill-cap { color: #d9b97e; }
 .pill-val { font-size: 17pt; font-weight: 400; color: #ecebe8; }
 .pill-arrow { font-size: 18pt; color: #b9bcc2; }
 button.pill.gold .pill-arrow { color: #d9b97e; }
+.dim { background-color: rgba(5,6,8,0.55); }
+.sheet { background-color: #1a1c21; border-radius: 30px; padding: 14px 34px 30px 34px;
+         border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 -10px 40px rgba(0,0,0,0.55);
+         margin: 0 2px 4px 2px; }
+.sheet-handle { background-color: rgba(255,255,255,0.18); border-radius: 2px; min-height: 4px; }
+.stepnum { font-size: 8.5pt; font-weight: 600; color: #b9bcc2; min-width: 26px; min-height: 26px;
+           border-radius: 14px; border: 1px solid rgba(255,255,255,0.25); }
+button.gtile { min-height: 96px; border-radius: 18px; }
+.gtile-name { font-size: 15pt; font-weight: 400; }
+button.mtile { min-height: 86px; border-radius: 16px; padding: 6px 8px; }
+.mtile-name { font-size: 13pt; font-weight: 500; }
+.mtile-lay { font-size: 8.5pt; font-weight: 600; letter-spacing: 3px; color: #8a8d94; }
+button.mtile.sel .mtile-lay { color: #3a2e18; }
+button.mtile:disabled { opacity: 0.35; }
 button.quick { min-height: 44px; border-radius: 22px; font-size: 10.5pt; padding: 2px 20px; }
 popover { background-color: #1a1c21; border: 1px solid rgba(217,185,126,0.3); border-radius: 22px;
           box-shadow: 0 12px 40px rgba(0,0,0,0.6); }
@@ -1005,7 +1019,14 @@ class App(Gtk.Window):
         page.pack_start(ov, True, True, 0)
 
         page.pack_start(self.build_bottom_row(), False, False, 0)
-        return page
+        page_ov = Gtk.Overlay()
+        page_ov.add(page)
+        self.dim = add_cls(Gtk.EventBox(), "dim")          # abgedunkelte Raum-Ansicht, Tippen schließt
+        self.dim.connect("button-press-event", lambda *_a: self.close_snd_sheet() or True)
+        self.dim.set_no_show_all(True)
+        page_ov.add_overlay(self.dim)
+        page_ov.add_overlay(self.build_snd_sheet())
+        return page_ov
 
     # ----- Untere Zeile: Eingang, Klang, Schnellschalter -----
     CENTER_BOOST = 3.0          # dB, um die „Center +“ den Center-Kanal anhebt
@@ -1091,26 +1112,6 @@ class App(Gtk.Window):
         self.in_btns = {}
         self.refresh_inputs()
 
-        # Klang: vorerst die bisherigen Leisten (die Klang-Auswahl kommt in Schritt 5)
-        self.snd_sheet = Gtk.Popover(relative_to=self.snd_pill, position=Gtk.PositionType.TOP)
-        sb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        sb.set_border_width(16)
-        sb.set_size_request(1100, -1)
-        sb.pack_start(label("SOUND MODE", "cap"), False, False, 6)
-        seg, self.group_btns = segmented(m.MODE_GROUPS, self.group_press)
-        add_cls(seg, "compact")
-        sb.pack_start(seg, False, False, 0)
-        sb.pack_start(label("KLANGMODUS", "cap"), False, False, 6)
-        self.mode_btns = {}
-        half = (len(m.MODES) + 1) // 2          # zwei Reihen, damit die Tasten groß genug bleiben
-        for part in (m.MODES[:half], m.MODES[half:]):
-            seg, btns = segmented([(c, t) for c, t, _ in part], self.mode_press)
-            self.mode_btns.update(btns)
-            add_cls(seg, "compact")
-            sb.pack_start(seg, False, False, 2)
-        sb.show_all()
-        self.snd_sheet.add(sb)
-
         # Schnellschalter
         quick = Gtk.Box(spacing=12)
         quick.set_halign(Gtk.Align.CENTER)
@@ -1139,8 +1140,216 @@ class App(Gtk.Window):
     def open_in_sheet(self):
         self.in_sheet.popup()
 
+    # ----- Klang-Auswahl (Bottom-Sheet): 1. Sound Mode, 2. Klangmodus -----
+    # Modi je Gruppe (Reihenfolge wie am Receiver gemessen); Pure: Direct/Pure Direct
+    SHEET_MODES = ["MSDOLBY DIGITAL", "MSDOLBY SURROUND", "MSNEURAL:X", "MSAUDYSSEY DSX",
+                   "MSMCH STEREO", "MSSTEREO", "MSVIRTUAL", "MSAUTO"]
+    SHEET_PURE = ["MSDIRECT", "MSPURE DIRECT"]
+    GROUP_ICONS = {"MSMOVIE": "film", "MSMUSIC": "music", "MSGAME": "game", "MSPURE DIRECT": "pure"}
+
+    def build_snd_sheet(self):
+        self.sheet_rev = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP,
+                                      transition_duration=220)
+        self.sheet_rev.set_valign(Gtk.Align.END)
+        sheet = add_cls(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12), "sheet")
+        ev = Gtk.EventBox()                       # fängt Tippen/Wischen auf dem Blatt
+        ev.add(sheet)
+        self.sheet_drag = Gtk.GestureDrag.new(ev)
+        self.sheet_drag.connect("drag-end", self.on_sheet_drag)
+        handle = add_cls(Gtk.Box(), "sheet-handle")
+        handle.set_size_request(70, 4)
+        handle.set_halign(Gtk.Align.CENTER)
+        sheet.pack_start(handle, False, False, 0)
+        head = Gtk.Box()
+        head.pack_start(label("KLANG WÄHLEN", "cap", xalign=0), True, True, 0)
+        head.pack_end(button("✕", self.close_snd_sheet, "close"), False, False, 0)
+        sheet.pack_start(head, False, False, 0)
+
+        sheet.pack_start(self.step_caption("1", "SOUND MODE"), False, False, 0)
+        grow = Gtk.Box(spacing=14, homogeneous=True)
+        self.group_btns = {}
+        for code, name in m.MODE_GROUPS:
+            b = add_cls(Gtk.Button(), "gtile")
+            box = Gtk.Box(spacing=16)
+            box.set_halign(Gtk.Align.CENTER)
+            ic = Gtk.DrawingArea()
+            ic.set_size_request(38, 38)
+            ic.connect("draw", lambda w, cr, k=self.GROUP_ICONS[code], b=b: self.draw_group_icon(w, cr, k, b))
+            box.pack_start(ic, False, False, 0)
+            box.pack_start(label(name, "gtile-name"), False, False, 0)
+            b.add(box)
+            b.connect("clicked", lambda _b, c=code: self.sheet_group(c))
+            self.group_btns[code] = b
+            grow.pack_start(b, True, True, 0)
+        sheet.pack_start(grow, False, False, 0)
+
+        self.step2_cap = self.step_caption("2", "KLANGMODUS")
+        sheet.pack_start(self.step2_cap, False, False, 6)
+        self.mode_row = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True)
+        sheet.pack_start(self.mode_row, False, False, 0)
+        self.mode_btns = {}
+        self.sheet_shown_group = None
+        self.sheet_rev.add(ev)
+        return self.sheet_rev
+
+    def step_caption(self, num, text):
+        box = Gtk.Box(spacing=12)
+        box.pack_start(label(num, "stepnum"), False, False, 0)
+        lb = label(text, "cap", xalign=0)
+        lb.set_valign(Gtk.Align.CENTER)
+        box.pack_start(lb, False, False, 0)
+        box.cap = lb
+        return box
+
+    @staticmethod
+    def draw_group_icon(w, cr, kind, btn):
+        W, H = w.get_allocated_width(), w.get_allocated_height()
+        u = min(W, H) / 38
+        cx, cy = W / 2, H / 2
+        dark = btn.get_style_context().has_class("sel")
+        cr.set_source_rgb(*((0.11, 0.09, 0.04) if dark else (0.85, 0.85, 0.84)))
+        cr.set_line_width(max(1.2, 2.0 * u))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        if kind == "film":                       # Filmstreifen
+            raum._rrect(cr, cx - 15 * u, cy - 11 * u, 30 * u, 22 * u, 3 * u)
+            cr.move_to(cx - 15 * u, cy - 4.5 * u)
+            cr.line_to(cx + 15 * u, cy - 4.5 * u)
+            cr.move_to(cx - 15 * u, cy + 4.5 * u)
+            cr.line_to(cx + 15 * u, cy + 4.5 * u)
+            cr.stroke()
+            for k in range(-2, 3):
+                for yy in (cy - 8 * u, cy + 8 * u):
+                    cr.rectangle(cx + k * 6 * u - 1.2 * u, yy - 1.2 * u, 2.4 * u, 2.4 * u)
+            cr.fill()
+        elif kind == "music":                    # zwei Noten mit Balken
+            for x, y in ((cx - 9 * u, cy + 9 * u), (cx + 9 * u, cy + 6 * u)):
+                cr.new_sub_path()
+                cr.arc(x - 3.5 * u, y, 4 * u, 0, 2 * math.pi)
+            cr.move_to(cx - 9 * u + 0.5 * u, cy + 9 * u)
+            cr.line_to(cx - 9 * u + 0.5 * u, cy - 9 * u)
+            cr.line_to(cx + 9 * u + 0.5 * u, cy - 13 * u)
+            cr.line_to(cx + 9 * u + 0.5 * u, cy + 6 * u)
+            cr.stroke()
+        elif kind == "game":                     # Gamepad
+            cr.move_to(cx - 10 * u, cy - 8 * u)
+            cr.line_to(cx + 10 * u, cy - 8 * u)
+            cr.curve_to(cx + 19 * u, cy - 8 * u, cx + 20 * u, cy + 10 * u, cx + 13 * u, cy + 10 * u)
+            cr.curve_to(cx + 9 * u, cy + 10 * u, cx + 7 * u, cy + 4 * u, cx + 4 * u, cy + 4 * u)
+            cr.line_to(cx - 4 * u, cy + 4 * u)
+            cr.curve_to(cx - 7 * u, cy + 4 * u, cx - 9 * u, cy + 10 * u, cx - 13 * u, cy + 10 * u)
+            cr.curve_to(cx - 20 * u, cy + 10 * u, cx - 19 * u, cy - 8 * u, cx - 10 * u, cy - 8 * u)
+            cr.close_path()
+            cr.move_to(cx - 12 * u, cy - 1 * u)
+            cr.line_to(cx - 6 * u, cy - 1 * u)
+            cr.move_to(cx - 9 * u, cy - 4 * u)
+            cr.line_to(cx - 9 * u, cy + 2 * u)
+            cr.stroke()
+            for x, y in ((cx + 8 * u, cy - 2 * u), (cx + 12 * u, cy + 1 * u)):
+                cr.new_sub_path()
+                cr.arc(x, y, 1.4 * u, 0, 2 * math.pi)
+            cr.fill()
+        else:                                    # Pure: Pulslinie
+            pts = [(-16, 0), (-7, 0), (-4, -9), (0, 10), (4, -4), (6, 0), (16, 0)]
+            cr.move_to(cx + pts[0][0] * u, cy + pts[0][1] * u)
+            for x, y in pts[1:]:
+                cr.line_to(cx + x * u, cy + y * u)
+            cr.stroke()
+
     def open_snd_sheet(self):
-        self.snd_sheet.popup()
+        sp = getattr(self, "spk", None) or {}
+        self.sheet_shown_group = sp.get("group") or self.sheet_shown_group or "MSMOVIE"
+        self.render_sheet()
+        self.dim.show()
+        self.sheet_rev.set_reveal_child(True)
+
+    def close_snd_sheet(self):
+        self.sheet_rev.set_reveal_child(False)
+        self.dim.hide()
+        return False
+
+    def sheet_open(self):
+        return self.sheet_rev.get_reveal_child()
+
+    def on_sheet_drag(self, g, _dx, dy):
+        if dy > 70:                              # nach unten gewischt → schließen
+            self.close_snd_sheet()
+
+    def sheet_group(self, code):
+        """Sound Mode antippen: Gruppe am Receiver wählen und ihre Klangmodi zeigen."""
+        sp = getattr(self, "spk", None) or {}
+        self.sheet_shown_group = code
+        if code != sp.get("group"):
+            self.group_press(code)
+        self.render_sheet()
+
+    def sheet_modes(self):
+        """(Befehl, Name, Layout oder None = nicht möglich) für die gezeigte Gruppe."""
+        sp = getattr(self, "spk", None) or {}
+        signal = sp.get("signal", "")
+        names = {c: n for c, n, _k in m.MODES}
+        codes = self.SHEET_PURE if self.sheet_shown_group == "MSPURE DIRECT" else self.SHEET_MODES
+        out = []
+        for c in codes:
+            name = names[c]
+            if c == "MSDOLBY DIGITAL":              # Decoder-Kachel: heißt wie das Signal
+                if signal in m._DTS_SIG:
+                    c, name = "MSDTS SURROUND", "DTS"
+                elif signal in m._DOLBY_SIG:
+                    name = "Dolby Digital"
+            key = MODE_KEYS[c]
+            if signal:
+                ch = m.mode_channels(key, signal)
+                lay = None if ch is None else m.layout_text(ch)
+            else:                                    # Signal unbekannt: nichts ausgrauen
+                lay = m.layout_text(m.mode_channels(key, "PCM") or set())
+            out.append((c, name, lay))
+        return out
+
+    def render_sheet(self):
+        if self.sheet_shown_group is None:
+            return
+        gname = dict(m.MODE_GROUPS).get(self.sheet_shown_group, "")
+        self.step2_cap.cap.set_text(_("KLANGMODUS") + "  ·  " + _(gname).upper())
+        for c in self.mode_row.get_children():
+            self.mode_row.remove(c)
+        self.mode_btns = {}
+        modes = self.sheet_modes()
+        cols = 4 if len(modes) > 4 else len(modes)       # höchstens 4 je Reihe, damit Namen passen
+        for i, (code, name, lay) in enumerate(modes):
+            b = add_cls(Gtk.Button(), "mtile")
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            box.set_valign(Gtk.Align.CENTER)
+            nl = label(name, "mtile-name")
+            nl.set_ellipsize(3)
+            box.pack_start(nl, False, False, 0)
+            box.pack_start(label(lay if lay is not None else _("nicht möglich"), "mtile-lay"), False, False, 0)
+            b.add(box)
+            b.set_sensitive(lay is not None)
+            b.connect("clicked", lambda _b, c=code: self.sheet_mode(c))
+            self.mode_btns[code] = b
+            b.set_hexpand(True)
+            self.mode_row.attach(b, i % cols, i // cols, 1, 1)
+        self.mode_row.show_all()
+        self.mark_sheet()
+
+    def mark_sheet(self):
+        on = self.st.get("power", False)
+        sp = getattr(self, "spk", None) or {}
+        grp = self.sheet_shown_group if self.sheet_open() else sp.get("group")
+        mark(self.group_btns, grp if on else None)      # offen: getippte Gruppe sofort zeigen
+        for gb in self.group_btns.values():
+            gb.queue_draw()                          # Symbolfarbe folgt der Markierung
+        key = m.mode_key(self.st.get("surround", ""))
+        for code, b in self.mode_btns.items():
+            set_cls(b, "sel", on and MODE_KEYS[code] == key)
+
+    def sheet_mode(self, code):
+        """Klangmodus antippen: sofort wählen (bestehende Logik inkl. Durchschalten), dann zu."""
+        for c, b in self.mode_btns.items():
+            set_cls(b, "sel", c == code)
+        self.mode_press(code)
+        GLib.timeout_add(450, self.close_snd_sheet)
 
     def update_pills(self):
         st, sp = self.st, getattr(self, "spk", None) or {}
@@ -1999,7 +2208,10 @@ class App(Gtk.Window):
 
     def on_speakers(self, sp):
         self.spk = sp
-        mark(self.group_btns, sp["group"])
+        if self.sheet_open():
+            self.render_sheet()          # neues Signal → andere Layouts / mögliche Modi
+        else:
+            self.mark_sheet()
         self.layout_lbl.set_text(sp["layout"])
         self.q_center.set_sensitive(sp["speakers"].get("C") != "fehlt" or self.center_prev is not None)
         self.update_pills()
@@ -3256,6 +3468,8 @@ class App(Gtk.Window):
             self.help_box.hide()
         elif self.input_pop.get_visible():
             self.input_pop.popdown()
+        elif self.sheet_open():
+            self.close_snd_sheet()
         elif self.menu_pop.get_visible():
             self.menu_pop.popdown()
         elif page in ("edit_scenes", "edit_inputs"):
@@ -3582,19 +3796,6 @@ class App(Gtk.Window):
         finally:
             self.status_done()
 
-    def dolby_signal(self, st, key):
-        """Kommt ein Dolby-Signal an? Der Receiver meldet es nur im Namen des Klangmodus
-        („Dolby D + + Neural:X“); „Audyssey DSX“ verrät es nicht – dann gilt der letzte Stand
-        für diesen Eingang."""
-        s = st.get("surround", "").lower()
-        if st.get("input") != getattr(self, "_sig_input", None):
-            self._sig_input, self._sig_dolby = st.get("input"), False
-        if "dolby" in s or "atmos" in s:
-            self._sig_dolby = True
-        elif key in ("neuralx", "ds", "dts", "dolby"):
-            self._sig_dolby = False         # z. B. „Neural:X“ allein = PCM-Signal
-        return self._sig_dolby
-
     def on_status(self, st):
         if (st == getattr(self, "_last_status", None) and time.time() >= self.vol_local_until
                 and self.vol_shown == st["volume"]):
@@ -3621,12 +3822,7 @@ class App(Gtk.Window):
             else:
                 mark(self.group_btns, None)
                 self.on_speakers(m.speakers(False))  # aus → alle Boxen „nicht angeschlossen“ (ohne Netz)
-        key = m.mode_key(st["surround"])
-        lit = {key}
-        if self.dolby_signal(st, key) and key in ("ds", "neuralx", "dsx"):
-            lit.add("dolby")                # Upmix auf Dolby-Signal: der Dolby-Decoder läuft mit
-        for code, b in self.mode_btns.items():
-            set_cls(b, "sel", on and MODE_KEYS[code] in lit)
+        self.mark_sheet()
         self.update_pills()
         if on:
             self.status_main.set_text(_(st["input"]) + "  ▾")
