@@ -2199,12 +2199,21 @@ class App(Gtk.Window):
         self.cmd(code)
         GLib.timeout_add(1500, self.group_refresh)
 
-    def group_refresh(self):
+    def group_refresh(self, recheck=True):
         """Sound-Mode-Gruppe und Lautsprecher in einer Abfrage (nur nach Änderungen,
-        kein Dauer-Polling)."""
+        kein Dauer-Polling). Ein zweites Mal ~4 s später: Der Receiver meldet die Boxen
+        nach dem Umschalten manchmal erst verzögert."""
         surround, power = self.st.get("surround", ""), self.st.get("power", False)
         in_bg(lambda: m.speakers(power, surround), self.on_speakers, lambda e: None)
+        if recheck and power:
+            if getattr(self, "_recheck_timer", None):
+                GLib.source_remove(self._recheck_timer)
+            self._recheck_timer = GLib.timeout_add(4000, self.group_recheck)
         return False
+
+    def group_recheck(self):
+        self._recheck_timer = None
+        return self.group_refresh(False)
 
     def on_speakers(self, sp):
         self.spk = sp

@@ -687,6 +687,9 @@ def sound_group(surround: str = "") -> str:
 # - „CV?“ listet genau die Kanäle, die im aktuellen Klangmodus spielen
 #   (Stereo: FL FR SW, Virtual: FL FR, Dolby Surround mit 5.1.4: alle zehn).
 # - „SSINFAISSIG ?“ meldet das Eingangssignal (Nummern siehe SIGNALS).
+# - „OPINFASP ?“ (active speaker): je Stelle 2 = spielt, 1 = vorhanden/still, 0 = keine Box.
+#   Direkt nach einem Umschalten meldet er kurz nur 1en (und CV? noch den alten Stand) –
+#   dann kurz warten und neu fragen. Stellen (am SR7010 bestätigt): ASP_POS.
 # Die 13 Plätze der Raum-Ansicht; Höhen-Plätze werden mit dem gemeldeten Kanal beschriftet.
 SPEAKER_SLOTS = ["FL", "FR", "C", "SL", "SR", "SBL", "SBR",
                  "FHL", "FHR", "RHL", "RHR", "SW1", "SW2"]
@@ -720,8 +723,9 @@ def mode_channels(key: str, signal: str, present=None):
     DS/Neural:X alle (5.1.4)      alle (5.1.4)
     MCh Stereo Boden + SW (5.1)   Boden ohne SW (5.0)
     Virtual    FL FR (2.0)        FL FR (2.0)
-    Dolby      5.1 (Quelle)       nicht möglich;  DTS, Auto, A-DSX: nicht möglich (A-DSX braucht
-    Breiten-Boxen). Mehrkanal-Quellen werden als 5.1 angenommen."""
+    Dolby      5.1 (Quelle)       nicht möglich
+    A-DSX      5.1.2 (vorne oben) nicht möglich;   DTS, Auto: nicht möglich beim Stream.
+    Gleich in allen drei Gruppen (Film/Musik/Spiel). Mehrkanal-Quellen werden als 5.1 angenommen."""
     present = set(_spc["present"] if present is None else present)
     multi = signal in _DOLBY_SIG or signal in _DTS_SIG
     subs = present & {"SW", "SW2"}
@@ -741,11 +745,14 @@ def mode_channels(key: str, signal: str, present=None):
         return source if signal in _DOLBY_SIG else None
     if key == "dts":
         return source if signal in _DTS_SIG else None
-    if key == "dsx":
-        return None if not present & {"FWL", "FWR"} else set(present)
+    if key == "dsx":                             # nur mit Mehrkanal-Signal; vordere Höhen oder Breite
+        front_up = {c for c in present if c[:2] in _HEIGHT_FRONT[:3] or c in ("FWL", "FWR")}
+        return (floor | subs | front_up) if multi and front_up else None
     if key == "auto":
         return source if multi else None
     return None
+ASP_POS = {0: "FL", 1: "FR", 2: "C", 3: "SW", 4: "SL", 5: "SR", 9: "FHL", 10: "FHR",
+           15: "RHL", 16: "RHR"}
 _spc = {"t": 0.0, "present": set()}   # Lautsprecher-Einstellung ändert sich selten → 10 min merken
 SPC_MAX_AGE = 600
 
@@ -817,22 +824,38 @@ def speakers(power: bool = True, surround: str = "") -> dict:
     if not power:                          # Receiver aus → alles „nicht angeschlossen“
         return out
     ask_spc = not _spc["present"] or time.time() - _spc["t"] > SPC_MAX_AGE
-    queries = (["SSSPC ?"] if ask_spc else []) + ["CV?", "SSINFAISSIG ?", "SSINFAISFSV ?", "SSSMG ?"]
-    for attempt in range(4):   # Telnet erlaubt nur eine Verbindung, direkt danach kurz gesperrt
-        try:
-            raw = _telnet(queries, b"SSSMG", wait=3)
-            break
-        except ConnectionRefusedError:
-            if attempt == 3:
-                raise
-            time.sleep(0.8)
-    lines = [ln.strip() for ln in raw.split("\r") if ln.strip()]
-    if ask_spc:
+    queries = (["SSSPC ?"] if ask_spc else []) + ["OPINFASP ?", "CV?", "SSINFAISSIG ?",
+                                                   "SSINFAISFSV ?", "SSSMG ?"]
+    for settle in range(4):
+        for attempt in range(4):   # Telnet erlaubt nur eine Verbindung, direkt danach kurz gesperrt
+            try:
+                raw = _telnet(queries, b"SSSMG", wait=3)
+                break
+            except ConnectionRefusedError:
+                if attempt == 3:
+                    raise
+                time.sleep(0.8)
+        lines = [ln.strip() for ln in raw.split("\r") if ln.strip()]
+        asp = next((ln[8:].strip() for ln in lines if ln.startswith("OPINFASP")), "")
+        if not asp or "2" in asp or "1" not in asp:
+            break                  # fertig umgeschaltet (oder Receiver kennt OPINFASP nicht)
+        if ask_spc and not _spc["present"]:
+            _spc.update(t=time.time(), present=_parse_spc(lines))
+        queries = [q for q in queries if q != "SSSPC ?"]
+        time.sleep(1.2)            # schaltet gerade um: nur 1en → gleich nochmal fragen
+    if ask_spc and not (_spc["present"] and time.time() - _spc["t"] < 5):
         present = _parse_spc(lines)
         if present:
             _spc.update(t=time.time(), present=present)
     active = {ln[2:].split()[0] for ln in lines
               if re.match(r"^CV[A-Z0-9]+ \d{2,3}$", ln)}
+    if asp and "2" in asp:         # OPINFASP gilt vor CV? (CV? hängt nach dem Umschalten nach)
+        for i, chan in ASP_POS.items():
+            if i < len(asp):
+                if asp[i] == "2":
+                    active.add(chan)
+                else:
+                    active.discard(chan)
     present = set(_spc["present"]) | active  # was spielt, ist auch vorhanden
     for ln in lines:
         if ln.startswith("SSINFAISSIG "):
