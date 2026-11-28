@@ -895,6 +895,9 @@ def load_config() -> dict:
             cfg["profiles"] = [_clean_profile(p, d) for p, d in zip(user["profiles"], cfg["profiles"])]
         if user.get("language") in ("auto", "de", "en"):
             cfg["language"] = user["language"]
+        cp = user.get("center_prev")              # Center-Pegel vor „Center +“
+        if isinstance(cp, (int, float)) and LEVEL_MIN <= cp <= LEVEL_MAX:
+            cfg["center_prev"] = float(cp)
         if isinstance(user.get("inputs"), list) and user["inputs"]:
             inputs = [c for c in user["inputs"]
                       if isinstance(c, str) and c.startswith("SI") and ALLOWED.match(c)][:MAX_INPUTS]

@@ -215,6 +215,15 @@ scale.kbd.kbd.kbd { box-shadow: none; border-color: transparent; }
 .toast.warn { background-color: rgba(60,22,18,0.96); color: #ffe3dc;
               border-color: rgba(240,120,100,0.6); }
 button.pad { min-width: 190px; min-height: 160px; font-size: 30pt; border-radius: 32px; }
+button.pill { min-height: 100px; border-radius: 52px; padding: 10px 34px 10px 20px;
+              background-image: linear-gradient(to bottom, #1e2025, #16171b); }
+button.pill.gold { border-color: rgba(217,185,126,0.55); }
+.pill-cap { font-size: 8.5pt; font-weight: 600; letter-spacing: 4px; color: #7d8088; }
+button.pill.gold .pill-cap { color: #d9b97e; }
+.pill-val { font-size: 17pt; font-weight: 400; color: #ecebe8; }
+.pill-arrow { font-size: 18pt; color: #b9bcc2; }
+button.pill.gold .pill-arrow { color: #d9b97e; }
+button.quick { min-height: 44px; border-radius: 22px; font-size: 10.5pt; padding: 2px 20px; }
 popover { background-color: #1a1c21; border: 1px solid rgba(217,185,126,0.3); border-radius: 22px;
           box-shadow: 0 12px 40px rgba(0,0,0,0.6); }
 button.popbtn { min-width: 250px; min-height: 76px; font-size: 14pt; }
@@ -995,24 +1004,227 @@ class App(Gtk.Window):
         ov.add_overlay(mid)
         page.pack_start(ov, True, True, 0)
 
-        page.pack_start(self.caption_with_edit("EINGANG", self.open_input_editor), False, False, 0)
+        page.pack_start(self.build_bottom_row(), False, False, 0)
+        return page
+
+    # ----- Untere Zeile: Eingang, Klang, Schnellschalter -----
+    CENTER_BOOST = 3.0          # dB, um die „Center +“ den Center-Kanal anhebt
+
+    def pill(self, icon, caption, arrow, cb, *classes):
+        """Großer Pillen-Knopf: rundes Symbol, kleine Überschrift, großer Wert, Pfeil."""
+        b = add_cls(Gtk.Button(), "pill", *classes)
+        b.connect("clicked", lambda _b: cb())
+        box = Gtk.Box(spacing=22)
+        ic = Gtk.DrawingArea()
+        ic.set_size_request(60, 60)
+        ic.set_valign(Gtk.Align.CENTER)
+        ic.connect("draw", lambda w, cr: self.draw_pill_icon(w, cr, icon, "gold" in classes))
+        box.pack_start(ic, False, False, 0)
+        txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        txt.set_valign(Gtk.Align.CENTER)
+        cap = label(caption, "pill-cap", xalign=0)
+        val = label("–", "pill-val", xalign=0)
+        val.set_ellipsize(3)
+        txt.pack_start(cap, False, False, 0)
+        txt.pack_start(val, False, False, 0)
+        box.pack_start(txt, True, True, 0)
+        box.pack_start(label(arrow, "pill-arrow"), False, False, 6)
+        b.add(box)
+        return b, cap, val
+
+    @staticmethod
+    def draw_pill_icon(w, cr, icon, gold):
+        W, H = w.get_allocated_width(), w.get_allocated_height()
+        r = min(W, H) / 2
+        cx, cy = W / 2, H / 2
+        cr.arc(cx, cy, r - 1, 0, 2 * math.pi)
+        cr.set_source_rgba(1, 1, 1, 0.05)
+        cr.fill_preserve()
+        cr.set_source_rgba(1, 1, 1, 0.08)
+        cr.set_line_width(1)
+        cr.stroke()
+        col = GOLD if gold else (0.80, 0.81, 0.83)
+        cr.set_source_rgba(*col, 0.95)
+        u = r / 30
+        cr.set_line_width(max(1.2, 1.8 * u))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        if icon == "input":                        # Bildschirm mit Fuß
+            w2, h2 = 22 * u, 15 * u
+            raum._rrect(cr, cx - w2 / 2, cy - h2 / 2 - 3 * u, w2, h2, 2.5 * u)
+            cr.stroke()
+            cr.move_to(cx, cy + h2 / 2 - 3 * u)
+            cr.line_to(cx, cy + h2 / 2 + 2 * u)
+            cr.move_to(cx - 6 * u, cy + h2 / 2 + 2.5 * u)
+            cr.line_to(cx + 6 * u, cy + h2 / 2 + 2.5 * u)
+            cr.stroke()
+        else:                                      # Klang-Wellenform
+            for k, hgt in enumerate((4, 9, 15, 20, 15, 9, 4)):
+                x = cx + (k - 3) * 4 * u
+                cr.move_to(x, cy - hgt / 2 * u)
+                cr.line_to(x, cy + hgt / 2 * u)
+            cr.stroke()
+
+    def build_bottom_row(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        row = Gtk.Box(spacing=24, homogeneous=True)
+        row.set_margin_start(40)
+        row.set_margin_end(40)
+        self.in_pill, _cap, self.in_pill_val = self.pill("input", "EINGANG", "⌄", self.open_in_sheet)
+        self.snd_pill, self.snd_pill_cap, self.snd_pill_val = self.pill(
+            "sound", "KLANG", "›", self.open_snd_sheet, "gold")
+        row.pack_start(self.in_pill, True, True, 0)
+        row.pack_start(self.snd_pill, True, True, 0)
+        box.pack_start(row, False, False, 0)
+
+        # Eingang: Lieblings-Eingänge (bisherige Leiste) mit ✎-Editor
+        self.in_sheet = Gtk.Popover(relative_to=self.in_pill, position=Gtk.PositionType.TOP)
+        pb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        pb.set_border_width(16)
+        pb.set_size_request(820, -1)
+        pb.pack_start(self.caption_with_edit(
+            "EINGANG", lambda: (self.in_sheet.popdown(), self.open_input_editor())), False, False, 0)
         self.in_holder = Gtk.Box()
-        page.pack_start(self.in_holder, False, False, 0)
+        pb.pack_start(self.in_holder, False, False, 0)
+        pb.show_all()
+        self.in_sheet.add(pb)
         self.in_btns = {}
         self.refresh_inputs()
-        page.pack_start(label("SOUND MODE", "cap"), False, False, 6)
+
+        # Klang: vorerst die bisherigen Leisten (die Klang-Auswahl kommt in Schritt 5)
+        self.snd_sheet = Gtk.Popover(relative_to=self.snd_pill, position=Gtk.PositionType.TOP)
+        sb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        sb.set_border_width(16)
+        sb.set_size_request(1100, -1)
+        sb.pack_start(label("SOUND MODE", "cap"), False, False, 6)
         seg, self.group_btns = segmented(m.MODE_GROUPS, self.group_press)
         add_cls(seg, "compact")
-        page.pack_start(seg, False, False, 0)
-        page.pack_start(label("KLANGMODUS", "cap"), False, False, 6)
+        sb.pack_start(seg, False, False, 0)
+        sb.pack_start(label("KLANGMODUS", "cap"), False, False, 6)
         self.mode_btns = {}
         half = (len(m.MODES) + 1) // 2          # zwei Reihen, damit die Tasten groß genug bleiben
         for part in (m.MODES[:half], m.MODES[half:]):
             seg, btns = segmented([(c, t) for c, t, _ in part], self.mode_press)
             self.mode_btns.update(btns)
             add_cls(seg, "compact")
-            page.pack_start(seg, False, False, 2)
-        return page
+            sb.pack_start(seg, False, False, 2)
+        sb.show_all()
+        self.snd_sheet.add(sb)
+
+        # Schnellschalter
+        quick = Gtk.Box(spacing=12)
+        quick.set_halign(Gtk.Align.CENTER)
+        self.center_prev = m.load_config().get("center_prev")   # Wert vor „Center +“ (None = aus)
+        self.q_center = button("Center +", self.center_boost, "quick")
+        self.q_night = button("Nacht", self.toggle_night, "quick")
+        self.q_bass = button("Bass ±0", self.open_bass, "quick")
+        for b in (self.q_center, self.q_night, self.q_bass):
+            quick.pack_start(b, False, False, 0)
+        box.pack_start(quick, False, False, 0)
+
+        self.bass_pop = Gtk.Popover(relative_to=self.q_bass, position=Gtk.PositionType.TOP)
+        bb = Gtk.Box(spacing=8)
+        bb.set_border_width(14)
+        bb.pack_start(label("SUBWOOFER", "cap"), False, False, 10)
+        bb.pack_start(button("−", lambda: self.bass_step(-0.5), "step", "big"), False, False, 0)
+        self.bass_val = label("–", "lv-val")
+        bb.pack_start(self.bass_val, False, False, 0)
+        bb.pack_start(button("+", lambda: self.bass_step(+0.5), "step", "big"), False, False, 0)
+        bb.show_all()
+        self.bass_pop.add(bb)
+        self.cfg_time = 0.0
+        self.render_quick()
+        return box
+
+    def open_in_sheet(self):
+        self.in_sheet.popup()
+
+    def open_snd_sheet(self):
+        self.snd_sheet.popup()
+
+    def update_pills(self):
+        st, sp = self.st, getattr(self, "spk", None) or {}
+        on = st.get("power", False)
+        self.in_pill_val.set_text(_(st.get("input", "")) if on else "Standby")
+        key = m.mode_key(st.get("surround", ""))
+        name = next((n for _c, n, k in m.MODES if k == key), st.get("surround", ""))
+        grp = dict(m.MODE_GROUPS).get(sp.get("group", ""), "")
+        parts = [_("KLANG")] + ([_(grp).upper()] if on and grp else []) + \
+                ([sp["layout"]] if on and sp.get("layout") else [])
+        self.snd_pill_cap.set_text(" · ".join(parts))
+        self.snd_pill_val.set_text(name if on and name else "–")
+
+    def render_quick(self):
+        c = self.cfg
+        set_cls(self.q_night, "sel", c.get("dynvol") not in (None, "", "OFF"))
+        set_cls(self.q_center, "sel", self.center_prev is not None)
+        swl = c.get("swl")
+        if swl is None or swl == 50:
+            txt = "±0"
+        else:
+            txt = m.level_db(swl).replace(" dB", "")
+        self.q_bass.set_label(_("Bass") + " " + txt)
+        self.bass_val.set_text("–" if swl is None else m.level_db(swl))
+
+    def load_settings_quiet(self):
+        """Pegel/Dynamic Volume für die Schnellschalter holen (Fehler nur ins Protokoll)."""
+        in_bg(m.settings, self.on_settings,
+              lambda e: syslog.syslog(syslog.LOG_WARNING, "Einstellungen: %s" % e))
+        return False
+
+    def center_boost(self):
+        """Center-Kanal um CENTER_BOOST dB anheben; nochmal tippen = alter Wert zurück."""
+        prev = self.center_prev
+        set_cls(self.q_center, "sel", prev is None)         # sofort sichtbar
+
+        def work():
+            if prev is None:
+                cur = m.settings()["levels"].get("C")
+                if cur is None:
+                    raise OSError(_("Center-Pegel nicht lesbar"))
+                m.send("CVC " + m.fmt_level(cur + self.CENTER_BOOST))
+                return cur
+            m.send("CVC " + m.fmt_level(prev))
+            return None
+
+        def done(new_prev):
+            self.center_prev = new_prev
+            cfg = m.load_config()
+            if new_prev is None:
+                cfg.pop("center_prev", None)
+            else:
+                cfg["center_prev"] = new_prev
+            m.save_config(cfg)
+            self.render_quick()
+            GLib.timeout_add(600, self.load_settings_quiet)
+            return False
+
+        def failed(e):
+            self.render_quick()
+            self.show_err(e)
+            return False
+        in_bg(work, done, failed)
+
+    def toggle_night(self):
+        on = self.cfg.get("dynvol") not in (None, "", "OFF")
+        val = "OFF" if on else "MED"
+        self.cfg["dynvol"] = val
+        self.render_settings()
+        self.set_cmd("PSDYNVOL " + val)
+
+    def open_bass(self):
+        self.render_quick()
+        self.bass_pop.popup()
+        if self.cfg.get("swl") is None:
+            self.load_settings_quiet()
+
+    def bass_step(self, d):
+        if self.cfg.get("swl") is None:
+            return
+        if self.cfg.get("swl_on") is False:      # Subwoofer-Pegel muss eingeschaltet sein
+            self.cfg["swl_on"] = True
+            self.cmd("PSSWL ON")
+        self.step_level("PSSWL ", None, d)
 
     def build_sound(self):
         page = Gtk.Box(spacing=20)
@@ -1789,7 +2001,11 @@ class App(Gtk.Window):
         self.spk = sp
         mark(self.group_btns, sp["group"])
         self.layout_lbl.set_text(sp["layout"])
+        self.q_center.set_sensitive(sp["speakers"].get("C") != "fehlt" or self.center_prev is not None)
+        self.update_pills()
         self.ring.queue_draw()
+        if self.st.get("power") and time.time() - self.cfg_time > 60:
+            GLib.timeout_add(300, self.load_settings_quiet)     # nach der Telnet-Abfrage oben
         return False
 
     # ----- Frei belegbare Szenen -----
@@ -1948,7 +2164,7 @@ class App(Gtk.Window):
         for c in self.in_holder.get_children():
             self.in_holder.remove(c)
         items = [(c, m.source_name(c)) for c in self.config["inputs"]]
-        seg, self.in_btns = segmented(items, self.select_input)
+        seg, self.in_btns = segmented(items, lambda c: (self.in_sheet.popdown(), self.select_input(c)))
         self.in_holder.pack_start(seg, True, True, 0)
         self.in_holder.show_all()
         if self.st:
@@ -3411,6 +3627,7 @@ class App(Gtk.Window):
             lit.add("dolby")                # Upmix auf Dolby-Signal: der Dolby-Decoder läuft mit
         for code, b in self.mode_btns.items():
             set_cls(b, "sel", on and MODE_KEYS[code] in lit)
+        self.update_pills()
         if on:
             self.status_main.set_text(_(st["input"]) + "  ▾")
             self.status_sub.set_text(st["surround"])
@@ -3478,10 +3695,12 @@ class App(Gtk.Window):
 
     def on_settings(self, cfg):
         self.cfg = cfg
+        self.cfg_time = time.time()
         self.render_settings()
 
     def render_settings(self):
         c = self.cfg
+        self.render_quick()
         mark(self.multeq_btns, c.get("multeq"))
         mark(self.dyneq_btns, c.get("dyneq"))
         mark(self.reflev_btns, c.get("reflev"))
