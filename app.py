@@ -2196,7 +2196,9 @@ class App(Gtk.Window):
     # ----- Sound-Mode-Gruppe (Film/Musik/Spiel/Pure) -----
     def group_press(self, code):
         mark(self.group_btns, code)            # sofort leuchten lassen
-        self.cmd(code)
+        # gleiche Warteschlange wie die Klangmodi: ein gleich danach getippter Modus
+        # zählt die Drücke erst, wenn dieser Druck angekommen ist
+        self.slow.put(lambda: m.press_group(code))
         GLib.timeout_add(1500, self.group_refresh)
 
     def group_refresh(self, recheck=True):

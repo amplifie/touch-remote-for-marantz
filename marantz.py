@@ -322,10 +322,27 @@ def _active_group() -> str:
     return ""
 
 
+# Schnelle Tastendrücke dürfen nicht durch eine gleichzeitige Telnet-Abfrage (speakers())
+# gebremst werden: sonst liegen zwischen zwei Drücken >1 s, der Receiver schaltet jeden
+# Zwischenmodus hörbar durch. Beides wartet deshalb aufeinander.
+_mode_lock = threading.Lock()
+
+
 def set_mode(cmd: str) -> bool:
     """Klangmodus wählen und prüfen, ob der Receiver ihn übernimmt. Bleibt in der aktiven
     Gruppe (Film/Musik/Spiel). False: beim aktuellen Signal nicht verfügbar (dann bleibt der
     vorige Modus)."""
+    with _mode_lock:
+        return _set_mode(cmd)
+
+
+def press_group(btn: str) -> None:
+    """Gruppentaste (Film/Musik/Spiel/Pure) einmal drücken – der Reihe nach mit set_mode()."""
+    with _mode_lock:
+        _send_raw(btn)
+
+
+def _set_mode(cmd: str) -> bool:
     want = next((k for c, _, k in MODES if c == cmd), "")
     if not want:
         _send_raw(cmd)
@@ -829,7 +846,8 @@ def speakers(power: bool = True, surround: str = "") -> dict:
     for settle in range(4):
         for attempt in range(4):   # Telnet erlaubt nur eine Verbindung, direkt danach kurz gesperrt
             try:
-                raw = _telnet(queries, b"SSSMG", wait=3)
+                with _mode_lock:     # nie während schneller Tastendrücke
+                    raw = _telnet(queries, b"SSSMG", wait=3)
                 break
             except ConnectionRefusedError:
                 if attempt == 3:
