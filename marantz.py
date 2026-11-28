@@ -680,6 +680,140 @@ def sound_group(surround: str = "") -> str:
     return "MSPURE DIRECT" if mode_key(surround) in ("pure", "direct") else ""
 
 
+# ---------- Lautsprecher: welche gibt es, welche spielen gerade? ----------
+# Am SR7010 gemessen (2026-11-28):
+# - „SSSPC ?“ meldet die Lautsprecher-Einstellung je Gruppe (LAR/SMA = vorhanden, NON = keiner;
+#   SBK und SWF zusätzlich die Anzahl 1SP/2SP).
+# - „CV?“ listet genau die Kanäle, die im aktuellen Klangmodus spielen
+#   (Stereo: FL FR SW, Virtual: FL FR, Dolby Surround mit 5.1.4: alle zehn).
+# - „SSINFAISSIG ?“ meldet das Eingangssignal (Nummern siehe SIGNALS).
+# Die 13 Plätze der Raum-Ansicht; Höhen-Plätze werden mit dem gemeldeten Kanal beschriftet.
+SPEAKER_SLOTS = ["FL", "FR", "C", "SL", "SR", "SBL", "SBR",
+                 "FHL", "FHR", "RHL", "RHR", "SW1", "SW2"]
+# SSSPC-Gruppe → Kanalcodes (wie bei CV?/SSLEV)
+_SPC_CHANNELS = {
+    "FRO": ("FL", "FR"), "CEN": ("C",), "SUA": ("SL", "SR"), "SBK": ("SBL", "SBR"),
+    "FRH": ("FHL", "FHR"), "TFR": ("TFL", "TFR"), "TPM": ("TML", "TMR"), "FRD": ("FDL", "FDR"),
+    "FRW": ("FWL", "FWR"), "SUD": ("SDL", "SDR"), "TPR": ("TRL", "TRR"), "RHE": ("RHL", "RHR"),
+    "BKD": ("BDL", "BDR"), "SWF": ("SW",),
+}
+# Höhenkanäle: vorne oben / hinten oben (je nach Einstellung am Receiver unterschiedlich benannt)
+_HEIGHT_FRONT = ("FH", "TF", "FD", "TM")
+_HEIGHT_REAR = ("RH", "TR", "SD", "BD", "TM")
+_FLOOR = {"FL", "FR", "C", "SL", "SR", "SBL", "SBR", "SB", "FWL", "FWR"}
+# Eingangssignal (Tabelle aus dem FHEM-Modul 70_DENON_AVR.pm; 04 am SR7010 bestätigt)
+SIGNALS = {"01": "Analog", "02": "PCM", "03": "Dolby Digital", "04": "Dolby Digital Plus",
+           "05": "Dolby TrueHD", "06": "DTS", "08": "DTS-HD Hi Res", "09": "DTS-HD MA",
+           "12": "Dolby Digital", "13": "PCM Zero", "23": "Dolby Atmos (TrueHD)",
+           "24": "Dolby Atmos (DD+)", "25": "Dolby Atmos", "32": "DTS:X"}
+_spc = {"t": 0.0, "present": set()}   # Lautsprecher-Einstellung ändert sich selten → 10 min merken
+SPC_MAX_AGE = 600
+
+
+def _parse_spc(lines: list) -> set:
+    """SSSPC-Zeilen → vorhandene Kanalcodes."""
+    size, count = {}, {}
+    for line in lines:
+        m_ = re.match(r"^SSSPC([A-Z]{3}) ([A-Z0-9]{3})$", line)
+        if not m_:
+            continue
+        grp, val = m_.groups()
+        (count if val in ("1SP", "2SP") else size)[grp] = val
+    present = set()
+    for grp, val in size.items():
+        chans = _SPC_CHANNELS.get(grp)
+        if not chans or val == "NON":
+            continue
+        if grp == "SBK" and count.get("SBK") == "1SP":
+            chans = ("SB",)                       # nur eine Surround-Back-Box
+        present.update(chans)
+    sw = count.get("SWF") or ("1SP" if size.get("SWF") not in (None, "NON") else "")
+    if sw in ("1SP", "2SP"):
+        present.add("SW")
+    if sw == "2SP":
+        present.add("SW2")
+    return present
+
+
+def _slot_map(channels: set) -> dict:
+    """Kanalcodes des Receivers → {Platz: Kanal}. Höhen auf die Plätze vorne/hinten oben."""
+    out = {}
+    for c in ("FL", "FR", "C", "SL", "SR", "SBL", "SBR"):
+        if c in channels:
+            out[c] = c
+    if "SB" in channels:
+        out.setdefault("SBL", "SB")
+    if "SW" in channels:
+        out["SW1"] = "SW"
+    if "SW2" in channels:
+        out["SW2"] = "SW2"
+    for slot, prefixes in (("FH", _HEIGHT_FRONT), ("RH", _HEIGHT_REAR)):
+        for p in prefixes:
+            if p + "L" in channels and slot + "L" not in out and p + "L" not in out.values():
+                out[slot + "L"], out[slot + "R"] = p + "L", p + "R"
+                break
+    return out
+
+
+def layout_text(channels) -> str:
+    """Kanäle → Layout wie „5.1.4“ (Boden . Subwoofer . Höhe); leer, wenn keine."""
+    channels = set(channels)
+    if not channels:
+        return ""
+    floor = len(channels & _FLOOR)
+    subs = len(channels & {"SW", "SW2"})
+    height = len(channels - _FLOOR - {"SW", "SW2"})
+    return f"{floor}.{subs}.{height}" if height else f"{floor}.{subs}"
+
+
+def speakers(power: bool = True, surround: str = "") -> dict:
+    """Lautsprecher, Eingangssignal und Sound-Mode-Gruppe – alles mit einer Telnet-Verbindung.
+    speakers: {Platz: "aktiv" | "vorhanden" | "fehlt"} für alle 13 Plätze,
+    labels: {Platz: Kanalname wie vom Receiver gemeldet}, layout: aktives Layout („5.1.4“),
+    setup: Layout aller vorhandenen Boxen, signal: Klartext („PCM“), group: z. B. „MSMOVIE“."""
+    out = {"speakers": {s: "fehlt" for s in SPEAKER_SLOTS},
+           "labels": {s: s for s in SPEAKER_SLOTS}, "layout": "", "setup": "",
+           "signal": "", "rate": "", "group": ""}
+    if not power:                          # Receiver aus → alles „nicht angeschlossen“
+        return out
+    ask_spc = not _spc["present"] or time.time() - _spc["t"] > SPC_MAX_AGE
+    queries = (["SSSPC ?"] if ask_spc else []) + ["CV?", "SSINFAISSIG ?", "SSINFAISFSV ?", "SSSMG ?"]
+    for attempt in range(4):   # Telnet erlaubt nur eine Verbindung, direkt danach kurz gesperrt
+        try:
+            raw = _telnet(queries, b"SSSMG", wait=3)
+            break
+        except ConnectionRefusedError:
+            if attempt == 3:
+                raise
+            time.sleep(0.8)
+    lines = [ln.strip() for ln in raw.split("\r") if ln.strip()]
+    if ask_spc:
+        present = _parse_spc(lines)
+        if present:
+            _spc.update(t=time.time(), present=present)
+    active = {ln[2:].split()[0] for ln in lines
+              if re.match(r"^CV[A-Z0-9]+ \d{2,3}$", ln)}
+    present = set(_spc["present"]) | active  # was spielt, ist auch vorhanden
+    for ln in lines:
+        if ln.startswith("SSINFAISSIG "):
+            code = ln[12:].strip()
+            out["signal"] = SIGNALS.get(code, code)
+        elif ln.startswith("SSINFAISFSV "):
+            out["rate"] = "" if ln[12:].strip() == "NON" else ln[12:].strip()
+        elif ln.startswith("SSSMG "):
+            out["group"] = GROUP_CODES.get(ln[6:9], "")
+    if not out["group"] and mode_key(surround) in ("pure", "direct"):
+        out["group"] = "MSPURE DIRECT"     # wie sound_group()
+    slots = _slot_map(present)
+    for slot, chan in slots.items():
+        if not slot.startswith("SW"):     # Subwoofer bleiben „SW1“/„SW2“
+            out["labels"][slot] = chan
+        out["speakers"][slot] = "aktiv" if chan in active else "vorhanden"
+    out["layout"] = layout_text(active & set(slots.values()))
+    out["setup"] = layout_text(set(slots.values()))
+    return out
+
+
 # ---------- Einstellungen: frei belegbare Szenen und Eingangsleiste ----------
 CONFIG_FILE = os.path.expanduser("~/.config/marantz/config.json")
 DEFAULT_CONFIG = {

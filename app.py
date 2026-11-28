@@ -1774,9 +1774,15 @@ class App(Gtk.Window):
         GLib.timeout_add(1500, self.group_refresh)
 
     def group_refresh(self):
-        surround = self.st.get("surround", "")
-        in_bg(lambda: m.sound_group(surround), lambda g: mark(self.group_btns, g) or False,
-              lambda e: None)
+        """Sound-Mode-Gruppe und Lautsprecher in einer Abfrage (nur nach Änderungen,
+        kein Dauer-Polling)."""
+        surround, power = self.st.get("surround", ""), self.st.get("power", False)
+        in_bg(lambda: m.speakers(power, surround), self.on_speakers, lambda e: None)
+        return False
+
+    def on_speakers(self, sp):
+        self.spk = sp
+        mark(self.group_btns, sp["group"])
         return False
 
     # ----- Frei belegbare Szenen -----
@@ -3372,6 +3378,7 @@ class App(Gtk.Window):
                 self.group_refresh()
             else:
                 mark(self.group_btns, None)
+                self.spk = m.speakers(False)    # aus → alle Boxen „nicht angeschlossen“ (ohne Netz)
         key = m.mode_key(st["surround"])
         lit = {key}
         if self.dolby_signal(st, key) and key in ("ds", "neuralx", "dsx"):
