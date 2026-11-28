@@ -3040,6 +3040,8 @@ class App(Gtk.Window):
 
     # ----- Aktionen -----
     def show_page(self, key):
+        if key != "main" and self.sheet_open():
+            self.close_snd_sheet()
         if self.stack.get_visible_child_name() == "setup" and key != "setup":
             self.cmd("MNMEN OFF")   # Menü am Fernseher schließen, wenn man die Seite verlässt
             prev = getattr(self, "input_before_setup", None)
@@ -3375,6 +3377,14 @@ class App(Gtk.Window):
             if not repeat:
                 self.open_input_pop(numbered=True)
             return True
+        if key == Gdk.KEY_k:
+            if not repeat:
+                if self.sheet_open():
+                    self.close_snd_sheet()
+                else:
+                    self.show_page("main")
+                    self.open_snd_sheet()
+            return True
         if key == Gdk.KEY_p:
             if not repeat:
                 self.power_key()
@@ -3382,13 +3392,19 @@ class App(Gtk.Window):
         return False
 
     # ----- Auswahl mit Tab und Pfeilen -----
+    def small_pops(self):
+        """Kleine Popups der Bedienseite (Eingang, Bass, Box)."""
+        return (self.in_sheet, self.bass_pop, self.box_pop)
+
     def nav_root(self):
-        """Bereich, in dem ausgewählt wird: Hilfe, offenes Popup oder die ganze Oberfläche."""
+        """Bereich, in dem ausgewählt wird: Hilfe, offenes Popup, Klang-Auswahl oder alles."""
         if self.help_box.get_visible():
             return self.help_box
-        for pop in (self.input_pop, self.menu_pop):
+        for pop in (self.input_pop, self.menu_pop) + self.small_pops():
             if pop.get_visible():
                 return pop
+        if self.sheet_open():
+            return self.sheet_rev
         return self.content
 
     def nav_targets(self):
@@ -3545,8 +3561,12 @@ class App(Gtk.Window):
         if self.input_pop.get_visible():            # Raster mit drei Spalten
             self.move_focus(dx + 3 * dy)
             return True
-        if self.menu_pop.get_visible():
+        if self.menu_pop.get_visible() or any(p.get_visible() for p in self.small_pops()):
             self.move_focus(dx + dy)
+            return True
+        if self.sheet_open():
+            self.move_focus(dx + 4 * dy if dy and self.current_focus() in
+                            self.mode_btns.values() else dx + dy)
             return True
         w = self.current_focus()
         if isinstance(w, Gtk.Scale) and dy:
@@ -3568,7 +3588,12 @@ class App(Gtk.Window):
             self.help_box.hide()
         elif self.input_pop.get_visible():
             self.input_pop.popdown()
+        elif any(p.get_visible() for p in self.small_pops()):
+            for p in self.small_pops():
+                p.popdown()
+            self.set_kfocus(None)
         elif self.sheet_open():
+            self.set_kfocus(None)
             self.close_snd_sheet()
         elif self.menu_pop.get_visible():
             self.menu_pop.popdown()
@@ -3605,7 +3630,8 @@ class App(Gtk.Window):
                 ("Leertaste", "Wiedergabe / Pause"), ("←  →", "10 Sekunden zurück / vor"),
                 ("N  B  S", "Nächster / voriger Titel / Stopp"),
                 ("1 – 4", "Bedienung, Klang & Pegel, EQ, Mediathek"),
-                ("I", "Eingang wählen, dann Ziffer"), ("Strg + 1 – 3", "Szene starten"),
+                ("I", "Eingang wählen, dann Ziffer"),
+                ("K", "Klang wählen"), ("Strg + 1 – 3", "Szene starten"),
                 ("Tab  ⇧ Tab", "Knopf oder Regler auswählen"), ("Enter", "Auswahl auslösen"),
                 ("↑ ↓ ← →", "In Listen und Menüs: auswählen"),
                 ("Rücktaste", "Zurück (Mediathek, Fernsehmenü)"),
@@ -3632,6 +3658,8 @@ class App(Gtk.Window):
     def toggle_help(self):
         self.menu_pop.popdown()
         self.input_pop.popdown()
+        for p in self.small_pops():
+            p.popdown()
         self.help_box.set_visible(not self.help_box.get_visible())
 
     def show_err(self, e=None):

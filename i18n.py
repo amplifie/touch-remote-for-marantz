@@ -92,7 +92,7 @@ EN = {
     "Subwoofer": "Subwoofer", "Surround links": "Surround left", "Surround rechts": "Surround right",
     "Höhe vorne links": "Front height left", "Höhe vorne rechts": "Front height right",
     "Höhe hinten links": "Rear height left", "Höhe hinten rechts": "Rear height right",
-    "KLANG": "SOUND", "KLANG WÄHLEN": "CHOOSE SOUND", "nicht möglich": "not possible",
+    "Klang wählen": "Choose sound", "KLANG": "SOUND", "KLANG WÄHLEN": "CHOOSE SOUND", "nicht möglich": "not possible",
     "Nacht": "Night", "Center-Pegel nicht lesbar": "Center level can't be read",
     "Netzwerk-Stream": "Network stream",
     "Surround hinten links": "Surround back left", "Surround hinten rechts": "Surround back right",
