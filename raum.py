@@ -304,7 +304,7 @@ def draw_room(c, W, H, states, labels):
     rcx, rcy, _r = ring_geometry(W, H)
 
     # Fernseher mit schwachem bläulichem Lichtkegel
-    tv_w, tv_h = 280 * s, 9 * s
+    tv_w, tv_h = 560 * s, 9 * s
     tx, ty = x0 + w / 2 - tv_w / 2, y0 - 33 * s
     cone_h = 150 * s
     c.move_to(tx + 6 * s, ty + tv_h)
