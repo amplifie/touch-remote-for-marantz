@@ -20,7 +20,9 @@ Originally made for a Microsoft Surface 3 running Linux Mint XFCE, but it runs o
 
 - **Control:** power, volume as a matte black metal dial (its ring glows while you turn it), mute,
   sound mode buttons (Movie / Music / Game / Pure) and surround modes (Auto, Stereo, Direct,
-  Pure Direct, Dolby, DTS, Neural:X, Multi Ch Stereo); the receiver model is detected automatically
+  Pure Direct, Dolby, Dolby Surround, DTS, Neural:X, Audyssey DSX, Multi Ch Stereo, Virtual) –
+  upmix modes are reached in one jump within the active group, like the official app;
+  the receiver model is detected automatically
 - **Customizable (✎):** three scene buttons with your own names – input, surround mode and volume
   via “Use current settings” – and an input bar with up to 5 inputs.
   All receiver inputs are also available from the header.

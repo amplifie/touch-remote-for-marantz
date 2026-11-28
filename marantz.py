@@ -38,8 +38,10 @@ INPUTS = [("SITV", "TV Audio"), ("SIGAME", "Game"), ("SISERVER", "Mediaserver")]
 
 MODES = [("MSAUTO", "Auto", "auto"), ("MSSTEREO", "Stereo", "stereo"),
          ("MSDIRECT", "Direct", "direct"), ("MSPURE DIRECT", "Pure Direct", "pure"),
-         ("MSDOLBY DIGITAL", "Dolby", "dolby"), ("MSDTS SURROUND", "DTS", "dts"),
-         ("MSNEURAL:X", "Neural:X", "neuralx"), ("MSMCH STEREO", "Multi Ch Stereo", "mch")]
+         ("MSDOLBY DIGITAL", "Dolby", "dolby"), ("MSDOLBY SURROUND", "Dolby Surround", "ds"),
+         ("MSDTS SURROUND", "DTS", "dts"), ("MSNEURAL:X", "Neural:X", "neuralx"),
+         ("MSAUDYSSEY DSX", "A-DSX", "dsx"), ("MSMCH STEREO", "Multi Ch Stereo", "mch"),
+         ("MSVIRTUAL", "Virtual", "virtual")]
 # Sound-Mode-Tasten wie auf der Original-Fernbedienung (schalten innerhalb der Gruppe weiter)
 MODE_GROUPS = [("MSMOVIE", "Film"), ("MSMUSIC", "Musik"), ("MSGAME", "Spiel"), ("MSPURE DIRECT", "Pure")]
 
@@ -56,7 +58,7 @@ ALLOWED = re.compile(
     r"^(ZMON|ZMOFF|PWON|MUON|MUOFF|MVDOWN|MV\d{2,3}|"
     r"SI(TV|GAME|SERVER|BD|DVD|BT|IRADIO|USB/IPOD|SAT/CBL|MPLAY|AUX1|AUX2|CD|PHONO|TUNER|FAVORITES|NET)|"
     r"MS(STEREO|AUTO|DIRECT|PURE DIRECT|DOLBY DIGITAL|DOLBY SURROUND|DOLBY ATMOS|DTS SURROUND|"
-    r"NEURAL:X|MCH STEREO|MOVIE|MUSIC|GAME)|"
+    r"NEURAL:X|AUDYSSEY DSX|VIRTUAL|MCH STEREO|MOVIE|MUSIC|GAME)|"
     r"PSMULTEQ:(AUDYSSEY|BYP\.LR|FLAT|OFF)|PSDYNEQ (ON|OFF)|PSREFLEV (0|5|10|15)|"
     r"PSDYNVOL (OFF|LIT|MED|HEV)|PSCINEMA EQ\.(ON|OFF)|"
     r"PSSWL (ON|OFF|DOWN|" + _LEVEL + r")|"
@@ -214,8 +216,156 @@ def send(cmd: str) -> None:
         value = int(cmd[2:]) / (10 if len(cmd) == 5 else 1)
         if value > MAX_VOL:
             cmd = "MV%02d" % MAX_VOL
+    if cmd != "MSPURE DIRECT" and any(c == cmd for c, _, _k in MODES):
+        set_mode(cmd)                    # Szenen/Profile: wie die Klangmodus-Tasten wählen
+        return
+    _send_raw(cmd)
+
+
+def _send_raw(cmd: str) -> None:
     _get("/goform/formiPhoneAppDirect.xml?" + urllib.parse.quote(cmd))
     _cache["t"] = 0  # Status beim nächsten Abruf frisch holen
+    if cmd in GROUP_BTNS:
+        _cycle[cmd]["last"] = time.time()
+        _cycle["group"] = cmd
+
+
+# Upmix-Modi (Dolby Surround, Neural:X, Audyssey DSX) nimmt der SR7010 per Netzwerk nicht
+# direkt an – nur über die Gruppentasten MOVIE/MUSIC/GAME, die im Kreis weiterschalten
+# (die Marantz-App macht es genauso). Regeln (am Gerät gemessen):
+# - Nach >5 s Pause zeigt der 1. Druck nur an; Drücke < ~4 s auseinander schalten je eins weiter.
+# - Schnell hintereinander gedrückt, schaltet der Receiver erst ~2 s nach dem letzten Druck um,
+#   direkt auf das Ziel – die Modi dazwischen werden nie aktiv. Der Status meldet sie auch nicht,
+#   also werden die Schritte vorher ausgerechnet und das Ergebnis danach geprüft.
+# - Jede Gruppe hat einen eigenen Zeiger (zuletzt über ihre Taste gewählter Modus); direkt
+#   gewählte Modi (Stereo, Dolby, Multi Ch Stereo, Virtual) verschieben ihn nicht – deshalb
+#   wählt set_mode in einer Gruppe alles im Kreis über die Taste, dann gilt Zeiger = Modus.
+# - Reihenfolge (Dolby-5.1-Signal, in allen drei Gruppen gleich):
+CYCLE_MODES = {"MSDOLBY SURROUND", "MSNEURAL:X", "MSAUDYSSEY DSX"}
+GROUP_BTNS = ("MSMOVIE", "MSMUSIC", "MSGAME")
+_DEFAULT_ORDER = ["mch", "virtual", "stereo", "dolby", "ds", "neuralx", "dsx"]
+_cycle = {b: {"order": list(_DEFAULT_ORDER), "last": 0.0} for b in GROUP_BTNS}
+FAST_GAP = 0.15          # s zwischen schnellen Drücken
+SLOW_GAP = 1.5           # s beim langsamen Durchschalten (Notlösung, lernt die Reihenfolge)
+SHOW_PAUSE = 5.5         # s ohne Druck: danach zeigt der 1. Druck nur an (gemessen: ab ~5 s)
+STEP_WINDOW = 3.2        # s: so kurz nach einem Druck springt schon der 1. Druck weiter (bis ~4 s)
+
+
+def _mode_now() -> str:
+    _cache["t"] = 0
+    return mode_key(status().get("surround", ""))
+
+
+def _settle(want: str, secs: float = 3.5) -> str:
+    """Warten, bis der Receiver nach den Drücken umgeschaltet hat (oder `want` meldet)."""
+    end = time.time() + secs
+    key = _mode_now()
+    while time.time() < end and key != want:
+        time.sleep(0.4)
+        key = _mode_now()
+    return key
+
+
+def _press(btn: str, steps: int) -> None:
+    """Gruppentaste so oft schnell drücken, dass es genau `steps` Schritte weitergeht."""
+    idle = time.time() - _cycle[btn]["last"]
+    if STEP_WINDOW <= idle < SHOW_PAUSE:
+        time.sleep(SHOW_PAUSE - idle)    # unklarer Zeitraum: abwarten, dann gilt die Regel sicher
+        idle = SHOW_PAUSE
+    presses = steps if idle < STEP_WINDOW else steps + 1
+    for i in range(presses):
+        if i:
+            time.sleep(FAST_GAP)
+        _send_raw(btn)
+
+
+def _cycle_fast(btn: str, want: str, key: str) -> str:
+    """Bis zu zwei schnelle Sprünge; gibt den erreichten Modus zurück. Der Zeiger der Taste
+    steht auf dem laufenden Modus, weil die App Modi im Kreis nur über die Taste wählt."""
+    c = _cycle[btn]
+    for _ in range(2):
+        order = c["order"]
+        if key == want or key not in order or want not in order:
+            return key
+        _press(btn, (order.index(want) - order.index(key)) % len(order))
+        key = _settle(want)
+    return key
+
+
+def _cycle_slow(btn: str, want: str, key: str) -> str:
+    """Notlösung: einzeln weiterschalten (hörbar) und dabei die Reihenfolge lernen."""
+    c = _cycle[btn]
+    seen = [key]
+    time.sleep(max(0.0, SHOW_PAUSE - (time.time() - c["last"])))
+    _send_raw(btn)                       # 1. Druck nach Pause zeigt nur an
+    time.sleep(0.3)
+    for _ in range(10):
+        _send_raw(btn)
+        time.sleep(SLOW_GAP)
+        key = _mode_now()
+        if key in seen:                  # Runde komplett → Reihenfolge merken
+            if key == seen[0] and len(seen) > 2 and all(seen):
+                c["order"] = seen
+            break
+        seen.append(key)
+        if key == want:
+            break
+    return key
+
+
+def _active_group() -> str:
+    for _ in range(3):                   # Telnet erlaubt nur eine Verbindung → ggf. kurz warten
+        group = sound_group(status().get("surround", ""))
+        if group:
+            return group
+        time.sleep(0.7)
+    return ""
+
+
+def set_mode(cmd: str) -> bool:
+    """Klangmodus wählen und prüfen, ob der Receiver ihn übernimmt. Bleibt in der aktiven
+    Gruppe (Film/Musik/Spiel). False: beim aktuellen Signal nicht verfügbar (dann bleibt der
+    vorige Modus)."""
+    want = next((k for c, _, k in MODES if c == cmd), "")
+    if not want:
+        _send_raw(cmd)
+        return True
+    before = key = _mode_now()
+    if key == want:
+        return True
+    group = _active_group()
+    in_group = group in GROUP_BTNS
+    if group in GROUP_BTNS:
+        _cycle["group"] = group
+    btn = group if in_group else (_cycle.get("group") or "MSMOVIE")
+    # Direkt wählen: Modi außerhalb des Kreises (Direct, Pure, Auto, DTS) – und, wenn gerade
+    # keine Gruppe aktiv ist (Pure), auch die direkt wählbaren Modi im Kreis (Stereo, Dolby …).
+    # In einer Gruppe nie direkt: das würde den Zeiger der Gruppentaste verstellen.
+    if cmd not in CYCLE_MODES and (want not in _cycle[btn]["order"] or not in_group):
+        _send_raw(cmd)
+        key = _settle(want, 3.0)
+        if key == want or want not in _cycle[btn]["order"]:
+            return key == want
+    if key not in _cycle[btn]["order"] or group != btn:
+        # z. B. aus Direct/Pure: 1. Druck wechselt nur in die Gruppe (auf deren letzten Modus)
+        _send_raw(btn)
+        end = time.time() + 2.8          # warten, bis der Receiver den neuen Modus meldet
+        while time.time() < end:
+            time.sleep(0.3)
+            key = _mode_now()
+            if key != before:
+                break
+    key = _cycle_fast(btn, want, key)
+    if key != want:
+        key = _cycle_slow(btn, want, key)
+        if key != want:
+            key = _cycle_fast(btn, want, key)    # mit neu gelernter Reihenfolge
+    if key == want:
+        return True
+    back = next((c for c, _, k in MODES if k == before), None)
+    if back and back not in CYCLE_MODES and _mode_now() != before:
+        _send_raw(back)                  # nicht verfügbar: vorigen Modus wiederherstellen
+    return False
 
 
 def change_volume(delta: int) -> int:
@@ -490,7 +640,7 @@ def status() -> dict:
         data = {
             "power": val("ZonePower") == "ON",
             "input": inp,
-            "surround": val("selectSurround"),
+            "surround": " ".join(val("selectSurround").split()),
             "volume": vol,
             "mute": val("Mute").lower() == "on",
         }
@@ -499,11 +649,14 @@ def status() -> dict:
 
 
 def mode_key(surround: str) -> str:
-    s = (surround or "").lower()
+    s = " ".join((surround or "").lower().split())
     if "pure" in s: return "pure"
     if "direct" in s: return "direct"
+    if "dsx" in s: return "dsx"
     if "neural" in s: return "neuralx"
+    if "dolby surround" in s or s.replace(" ", "").endswith("+ds"): return "ds"
     if "multi" in s or "mch" in s or "m ch" in s: return "mch"
+    if "virtual" in s: return "virtual"
     if "dts" in s: return "dts"
     if "dolby" in s or "atmos" in s: return "dolby"
     if "stereo" in s: return "stereo"

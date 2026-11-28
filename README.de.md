@@ -20,7 +20,9 @@ Entstanden für ein Microsoft Surface 3 mit Linux Mint XFCE, läuft aber auf jed
 
 - **Bedienung:** Ein/Aus, Lautstärke als mattschwarzer Metall-Drehregler (der Rand glüht beim Einstellen), Stumm,
   Sound-Mode-Tasten (Film/Musik/Spiel/Pure) und Klangmodi (Auto, Stereo, Direct, Pure Direct,
-  Dolby, DTS, Neural:X, Multi Ch Stereo); Receiver-Modell wird automatisch erkannt
+  Dolby, Dolby Surround, DTS, Neural:X, Audyssey DSX, Multi Ch Stereo, Virtual) – Upmix-Modi
+  werden wie in der offiziellen App mit einem Sprung in der aktiven Gruppe gewählt;
+  Receiver-Modell wird automatisch erkannt
 - **Frei belegbar (✎):** drei Szenen-Knöpfe mit eigenem Namen – Eingang, Klangmodus und
   Lautstärke per „Aktuellen Zustand übernehmen“ – und eine Eingangsleiste mit bis zu 5 Eingängen.
   Alle Eingänge des Receivers sind zusätzlich über die Kopfzeile erreichbar.

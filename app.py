@@ -1000,9 +1000,13 @@ class App(Gtk.Window):
         add_cls(seg, "compact")
         page.pack_start(seg, False, False, 0)
         page.pack_start(label("KLANGMODUS", "cap"), False, False, 6)
-        seg, self.mode_btns = segmented([(c, t) for c, t, _ in m.MODES], self.cmd)
-        add_cls(seg, "compact")
-        page.pack_start(seg, False, False, 0)
+        self.mode_btns = {}
+        half = (len(m.MODES) + 1) // 2          # zwei Reihen, damit die Tasten groß genug bleiben
+        for part in (m.MODES[:half], m.MODES[half:]):
+            seg, btns = segmented([(c, t) for c, t, _ in part], self.mode_press)
+            self.mode_btns.update(btns)
+            add_cls(seg, "compact")
+            page.pack_start(seg, False, False, 2)
         return page
 
     def build_sound(self):
@@ -3097,6 +3101,14 @@ class App(Gtk.Window):
             self.vol_user_gen += 1
         self.worker.put(lambda: m.send(c))
 
+    def mode_press(self, c):
+        """Klangmodus-Taste: kann bis zu ~15 s dauern (Weiterschalten über MOVIE) –
+        deshalb über die langsame Warteschlange, damit Lautstärke & Co. nicht warten."""
+        if c in m.CYCLE_MODES:
+            self.toast(_("Klangmodus wird gewählt …"), secs=3)
+        self.slow.put(lambda: m.set_mode(c) or GLib.idle_add(
+            self.toast, _("Dieser Klangmodus ist beim aktuellen Signal nicht verfügbar.")))
+
     def set_cmd(self, c):
         self.reload_settings = True
         self.worker.put(lambda: m.send(c))
@@ -3322,6 +3334,19 @@ class App(Gtk.Window):
         finally:
             self.status_done()
 
+    def dolby_signal(self, st, key):
+        """Kommt ein Dolby-Signal an? Der Receiver meldet es nur im Namen des Klangmodus
+        („Dolby D + + Neural:X“); „Audyssey DSX“ verrät es nicht – dann gilt der letzte Stand
+        für diesen Eingang."""
+        s = st.get("surround", "").lower()
+        if st.get("input") != getattr(self, "_sig_input", None):
+            self._sig_input, self._sig_dolby = st.get("input"), False
+        if "dolby" in s or "atmos" in s:
+            self._sig_dolby = True
+        elif key in ("neuralx", "ds", "dts", "dolby"):
+            self._sig_dolby = False         # z. B. „Neural:X“ allein = PCM-Signal
+        return self._sig_dolby
+
     def on_status(self, st):
         if (st == getattr(self, "_last_status", None) and time.time() >= self.vol_local_until
                 and self.vol_shown == st["volume"]):
@@ -3348,8 +3373,11 @@ class App(Gtk.Window):
             else:
                 mark(self.group_btns, None)
         key = m.mode_key(st["surround"])
+        lit = {key}
+        if self.dolby_signal(st, key) and key in ("ds", "neuralx", "dsx"):
+            lit.add("dolby")                # Upmix auf Dolby-Signal: der Dolby-Decoder läuft mit
         for code, b in self.mode_btns.items():
-            set_cls(b, "sel", on and MODE_KEYS[code] == key)
+            set_cls(b, "sel", on and MODE_KEYS[code] in lit)
         if on:
             self.status_main.set_text(_(st["input"]) + "  ▾")
             self.status_sub.set_text(st["surround"])

@@ -84,6 +84,9 @@ EN = {
     "Leicht": "Light", "Mittel": "Medium", "Stark": "Heavy", "Ein": "On", "Aus": "Off",
     "In Direct und Pure Direct schaltet der Receiver Audyssey und Cinema EQ ab.":
         "In Direct and Pure Direct the receiver switches Audyssey and Cinema EQ off.",
+    "Klangmodus wird gewählt …": "Selecting surround mode …",
+    "Dieser Klangmodus ist beim aktuellen Signal nicht verfügbar.":
+        "This surround mode is not available for the current signal.",
     "PEGEL": "LEVELS", "Subwoofer-Pegel": "Subwoofer level", "Schnellanpassung": "Quick adjust",
     "Front links": "Front left", "Front rechts": "Front right", "Center": "Center",
     "Subwoofer": "Subwoofer", "Surround links": "Surround left", "Surround rechts": "Surround right",
