@@ -705,7 +705,47 @@ _FLOOR = {"FL", "FR", "C", "SL", "SR", "SBL", "SBR", "SB", "FWL", "FWR"}
 SIGNALS = {"01": "Analog", "02": "PCM", "03": "Dolby Digital", "04": "Dolby Digital Plus",
            "05": "Dolby TrueHD", "06": "DTS", "08": "DTS-HD Hi Res", "09": "DTS-HD MA",
            "12": "Dolby Digital", "13": "PCM Zero", "23": "Dolby Atmos (TrueHD)",
-           "24": "Dolby Atmos (DD+)", "25": "Dolby Atmos", "32": "DTS:X"}
+           "15": "Netzwerk-Stream", "24": "Dolby Atmos (DD+)", "25": "Dolby Atmos", "32": "DTS:X"}
+_DOLBY_SIG = {"Dolby Digital", "Dolby Digital Plus", "Dolby TrueHD", "Dolby Atmos (TrueHD)",
+              "Dolby Atmos (DD+)", "Dolby Atmos"}
+_DTS_SIG = {"DTS", "DTS-HD Hi Res", "DTS-HD MA", "DTS:X"}
+
+
+def mode_channels(key: str, signal: str, present=None):
+    """Welche Kanäle spielen im Klangmodus `key` (wie mode_key) beim Signal `signal`?
+    None = Modus bei diesem Signal nicht möglich. Am SR7010 gemessen (2026-11-28):
+               Dolby DD+ 5.1      Netzwerk-Stream (Stereo)
+    Stereo     2.1                2.1
+    Direct/Pure 5.1 (Quelle)      2.1
+    DS/Neural:X alle (5.1.4)      alle (5.1.4)
+    MCh Stereo Boden + SW (5.1)   Boden ohne SW (5.0)
+    Virtual    FL FR (2.0)        FL FR (2.0)
+    Dolby      5.1 (Quelle)       nicht möglich;  DTS, Auto, A-DSX: nicht möglich (A-DSX braucht
+    Breiten-Boxen). Mehrkanal-Quellen werden als 5.1 angenommen."""
+    present = set(_spc["present"] if present is None else present)
+    multi = signal in _DOLBY_SIG or signal in _DTS_SIG
+    subs = present & {"SW", "SW2"}
+    floor = present & _FLOOR
+    source = (present & {"FL", "FR", "C", "SL", "SR"} if multi else present & {"FL", "FR"}) | subs
+    if key in ("stereo",):
+        return present & {"FL", "FR"} | subs
+    if key in ("direct", "pure"):
+        return source
+    if key in ("ds", "neuralx"):
+        return set(present)
+    if key == "mch":
+        return floor | (subs if multi else set())
+    if key == "virtual":
+        return present & {"FL", "FR"}
+    if key == "dolby":
+        return source if signal in _DOLBY_SIG else None
+    if key == "dts":
+        return source if signal in _DTS_SIG else None
+    if key == "dsx":
+        return None if not present & {"FWL", "FWR"} else set(present)
+    if key == "auto":
+        return source if multi else None
+    return None
 _spc = {"t": 0.0, "present": set()}   # Lautsprecher-Einstellung ändert sich selten → 10 min merken
 SPC_MAX_AGE = 600
 
