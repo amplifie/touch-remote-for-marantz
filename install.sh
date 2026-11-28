@@ -24,7 +24,7 @@ fi
 
 say "== Kopiere Programm nach $DEST …" "== Copying program to $DEST …"
 mkdir -p "$DEST"
-cp app.py marantz.py upnp.py server.py i18n.py sprachbefehle.py voice.py mic-fix.sh icon.svg "$DEST/"
+cp app.py marantz.py raum.py upnp.py server.py i18n.py sprachbefehle.py voice.py mic-fix.sh icon.svg "$DEST/"
 
 say "== Lege Startmenü-Eintrag an …" "== Creating menu entry …"
 mkdir -p "$HOME/.local/share/applications"

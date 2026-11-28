@@ -34,6 +34,7 @@ from gi.repository import Gtk, Gdk, Gio, GLib, GdkPixbuf, GObject, PangoCairo  #
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import marantz as m  # noqa: E402
+import raum  # noqa: E402
 import sprachbefehle  # noqa: E402
 import i18n  # noqa: E402
 from i18n import _  # noqa: E402
@@ -127,6 +128,8 @@ button.toggle-sm { min-height: 62px; min-width: 90px; border-radius: 18px; font-
 
 .volnum { font-size: 62pt; font-weight: 200; color: #f2f1ee; }
 .volcap { font-size: 9pt; font-weight: 600; letter-spacing: 4px; color: #7d8088; }
+.vollayout { font-size: 11pt; font-weight: 500; letter-spacing: 5px; color: rgba(217,185,126,0.85);
+             margin-top: 22px; }
 .volnum.muted { color: #8a8d94; }
 button.topbtn { min-width: 60px; min-height: 60px; border-radius: 30px; padding: 0; font-size: 17pt;
                 color: #b9bcc2; }
@@ -987,6 +990,8 @@ class App(Gtk.Window):
         self.vol_cap = label("LAUTSTÄRKE", "volcap")
         mid.pack_start(self.vol_lbl, False, False, 0)
         mid.pack_start(self.vol_cap, False, False, 0)
+        self.layout_lbl = label("", "vollayout")       # aktives Layout, z. B. 5.1.4
+        mid.pack_start(self.layout_lbl, False, False, 0)
         ov.add_overlay(mid)
         page.pack_start(ov, True, True, 0)
 
@@ -1783,6 +1788,8 @@ class App(Gtk.Window):
     def on_speakers(self, sp):
         self.spk = sp
         mark(self.group_btns, sp["group"])
+        self.layout_lbl.set_text(sp["layout"])
+        self.ring.queue_draw()
         return False
 
     # ----- Frei belegbare Szenen -----
@@ -2266,12 +2273,8 @@ class App(Gtk.Window):
     # ----- Lautstärke-Ring -----
     @staticmethod
     def ring_layout(W, H):
-        """Mittelpunkt und Radius: Der Ring ist unten offen (270°), deshalb sitzt der
-        Mittelpunkt tiefer – so nutzt der Ring die Fläche voll aus.
-        Alle Abstände sind Anteile vom Radius (Referenz: 54 bzw. 34 px bei r = 320)."""
-        p, q = 54 / RING_R0, 34 / RING_R0           # oben Platz fürs Glühen, unten für Beschriftung
-        r = max(20.0, min(W / (2 + 2 * p), H / (1 + math.sin(math.pi / 4) + p + q)))
-        return W / 2, p * r + r, r
+        """Mittelpunkt und Radius des Rings: sitzt in der Raum-Ansicht (siehe raum.py)."""
+        return raum.ring_geometry(W, H)
 
     def place_ring_mid(self):
         a = self.ring.get_allocation()
@@ -2371,6 +2374,23 @@ class App(Gtk.Window):
                     c.arc(cx, cy, R_top * i / rings, 0, full)
             c.stroke()
 
+    def room_states(self):
+        """Zustand jeder Box für die Raum-Ansicht. Stumm → alle grau, aus → alle Geister."""
+        sp = getattr(self, "spk", None)
+        if not sp or not self.st.get("power", False):
+            return {s: "fehlt" for s in m.SPEAKER_SLOTS}, {s: s for s in m.SPEAKER_SLOTS}
+        states = dict(sp["speakers"])
+        if self.st.get("mute"):
+            states = {k: "vorhanden" if v == "aktiv" else v for k, v in states.items()}
+        return states, dict(sp["labels"])
+
+    def queue_ring(self):
+        """Nur den Bereich um den Ring neu zeichnen (Glühen/Drehen) – Raum bleibt stehen."""
+        W, H = self.ring.get_allocated_width(), self.ring.get_allocated_height()
+        cx, cy, r = self.ring_layout(W, H)
+        pad = r * (1 + 80 / RING_R0)
+        self.ring.queue_draw_area(int(cx - pad), int(cy - pad), int(2 * pad) + 1, int(2 * pad) + 1)
+
     def draw_ring(self, w, cr):
         W, H = w.get_allocated_width(), w.get_allocated_height()
         cx, cy, r = self.ring_layout(W, H)
@@ -2384,7 +2404,7 @@ class App(Gtk.Window):
         a_fill = a0 + sweep * frac
         # Grundbild (Knopf, Skalenstriche, Spur) nur bei neuer Größe zeichnen und zwischenspeichern
         sf = w.get_scale_factor()
-        if getattr(self, "_ring_key", None) != (W, H, sf):
+        if getattr(self, "_knob_key", None) != (W, H, sf):
             img = cairo.ImageSurface(cairo.FORMAT_ARGB32, W * sf, H * sf)
             img.set_device_scale(sf, sf)
             c2 = cairo.Context(img)
@@ -2402,12 +2422,18 @@ class App(Gtk.Window):
             c2.set_source_rgba(1, 1, 1, 0.06)
             c2.arc(cx, cy, r, a0, a0 + sweep)
             c2.stroke()
+            self._knob_img, self._knob_key = img, (W, H, sf)
+        # Raum-Ansicht darunter: nur neu, wenn sich Größe oder Zustand der Boxen ändert
+        states, labels = self.room_states()
+        key = (W, H, sf, tuple(sorted(states.items())), tuple(sorted(labels.items())))
+        if getattr(self, "_ring_key", None) != key:
             # Kopie passend zum Bildschirm: lässt sich beim Glühen schneller auflegen
             surf = cr.get_target().create_similar(cairo.CONTENT_COLOR_ALPHA, W, H)
             c3 = cairo.Context(surf)
-            c3.set_source_surface(img, 0, 0)
+            raum.draw_room(c3, W, H, states, labels)
+            c3.set_source_surface(self._knob_img, 0, 0)
             c3.paint()
-            self._ring_base, self._ring_key = surf, (W, H, sf)
+            self._ring_base, self._ring_key = surf, key
         cr.set_source_surface(self._ring_base, 0, 0)
         cr.paint()
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
@@ -3216,7 +3242,7 @@ class App(Gtk.Window):
             return False
         self.ring_drag = {"a": ang, "v": float(base)}
         self.gesture_start = base
-        self.ring.queue_draw()
+        self.queue_ring()
         return True
 
     def on_ring_motion(self, _w, ev):
@@ -3237,7 +3263,7 @@ class App(Gtk.Window):
     def on_ring_release(self, _w, _ev):
         if self.ring_drag:
             self.ring_drag = None
-            self.ring.queue_draw()
+            self.queue_ring()
         return False
 
     def set_vol(self, v, send=True):
@@ -3378,7 +3404,7 @@ class App(Gtk.Window):
                 self.group_refresh()
             else:
                 mark(self.group_btns, None)
-                self.spk = m.speakers(False)    # aus → alle Boxen „nicht angeschlossen“ (ohne Netz)
+                self.on_speakers(m.speakers(False))  # aus → alle Boxen „nicht angeschlossen“ (ohne Netz)
         key = m.mode_key(st["surround"])
         lit = {key}
         if self.dolby_signal(st, key) and key in ("ds", "neuralx", "dsx"):
@@ -3406,10 +3432,10 @@ class App(Gtk.Window):
             self.glow *= 0.90                     # sanft abklingen
         if self.glow < 0.5:
             set_cls(self.vol_lbl, "glowing", False)
-        self.ring.queue_draw()
+        self.queue_ring()
         if self.glow < 0.03:
             self.glow, self.glow_timer = 0.0, None
-            self.ring.queue_draw()
+            self.queue_ring()
             return False
         return True
 
@@ -3426,9 +3452,11 @@ class App(Gtk.Window):
         self.strip.set_state(v, muted)
         self.mute_btn.set_label("Ton an" if muted else "Stumm")
         key = (v, muted, bool(self.st.get("power", True)))
-        if key != getattr(self, "_ring_state", None) or getattr(self, "glow", 0) > 0:
+        if key != getattr(self, "_ring_state", None):
             self._ring_state = key
-            self.ring.queue_draw()
+            self.ring.queue_draw()              # Stumm/aus ändert auch die Boxen
+        elif getattr(self, "glow", 0) > 0:
+            self.queue_ring()
 
     def on_status_err(self, e):
         self.status_done()
