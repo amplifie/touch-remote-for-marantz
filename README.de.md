@@ -18,13 +18,22 @@ Entstanden für ein Microsoft Surface 3 mit Linux Mint XFCE, läuft aber auf jed
 
 ## Funktionen
 
-- **Bedienung:** Ein/Aus, Lautstärke als mattschwarzer Metall-Drehregler (der Rand glüht beim Einstellen), Stumm,
-  Sound-Mode-Tasten (Film/Musik/Spiel/Pure) und Klangmodi (Auto, Stereo, Direct, Pure Direct,
-  Dolby, Dolby Surround, DTS, Neural:X, Audyssey DSX, Multi Ch Stereo, Virtual) – Upmix-Modi
-  werden wie in der offiziellen App mit einem Sprung in der aktiven Gruppe gewählt;
+- **Bedienung:** Ein/Aus, Lautstärke als mattschwarzer Metall-Drehregler (der Rand glüht beim Einstellen), Stumm;
   Receiver-Modell wird automatisch erkannt
+- **Raumansicht:** Der Drehregler steht in einem Grundriss mit allen 13 möglichen Lautsprecher-Plätzen.
+  Vorhandene Boxen sind gezeichnet, gerade spielende leuchten golden (mit Schallwellen), nicht
+  angeschlossene erscheinen nur als blasse Umrisse. Unter der Lautstärke steht das aktive Layout
+  (z. B. „5.1.4“). Die Daten kommen direkt vom Receiver (Lautsprecher-Setup, aktive Kanäle, Eingangssignal)
+- **Box antippen:** kleines Fenster mit dem Kanalpegel der Box (−3 / −0,5 / +0,5 / +3 dB)
+- **Eingang & Klang:** zwei große Knöpfe unter dem Raum. „Klang“ öffnet eine Auswahl von unten:
+  erst Sound Mode (Film/Musik/Spiel/Pure), dann der Klangmodus (Dolby Digital, Dolby Surround / Atmos,
+  Neural:X, A-DSX, Multi Ch Stereo, Stereo, Virtual, Auto, Direct, Pure Direct) – jeweils mit dem
+  Layout, das dabei spielt; beim aktuellen Signal nicht mögliche Modi sind ausgegraut.
+  Upmix-Modi werden wie in der offiziellen App mit einem Sprung in der aktiven Gruppe gewählt
+- **Schnellschalter:** „Center +“ (Center-Kanal +3 dB, nochmal tippen = zurück), „Nacht“
+  (Dynamic Volume) und „Bass“ (Subwoofer-Pegel in 0,5-dB-Schritten)
 - **Frei belegbar (✎):** drei Szenen-Knöpfe mit eigenem Namen – Eingang, Klangmodus und
-  Lautstärke per „Aktuellen Zustand übernehmen“ – und eine Eingangsleiste mit bis zu 5 Eingängen.
+  Lautstärke per „Aktuellen Zustand übernehmen“ – und bis zu 5 Lieblings-Eingänge (Knopf „Eingang“).
   Alle Eingänge des Receivers sind zusätzlich über die Kopfzeile erreichbar.
   Gespeichert in `~/.config/marantz/config.json`
 - **Lautstärke-Streifen** rechts für den Daumen: „+“ und „−“ antippen oder gedrückt halten,
@@ -72,6 +81,7 @@ Entstanden für ein Microsoft Surface 3 mit Linux Mint XFCE, läuft aber auf jed
 | `N` `B` `S` | Nächster / voriger Titel / Stopp |
 | `1` – `4` | Bedienung, Klang & Pegel, EQ, Mediathek |
 | `I`, dann Ziffer | Eingang wählen |
+| `K` | Klang wählen (Sound Mode und Klangmodus) |
 | `Strg` + `1` – `3` | Szene starten |
 | `P` zweimal | Receiver ein / aus |
 | `Esc` | Einen Schritt zurück (Popup, Editor, Ordner) – beendet nicht |

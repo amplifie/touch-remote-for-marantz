@@ -18,13 +18,22 @@ Originally made for a Microsoft Surface 3 running Linux Mint XFCE, but it runs o
 
 ## Features
 
-- **Control:** power, volume as a matte black metal dial (its ring glows while you turn it), mute,
-  sound mode buttons (Movie / Music / Game / Pure) and surround modes (Auto, Stereo, Direct,
-  Pure Direct, Dolby, Dolby Surround, DTS, Neural:X, Audyssey DSX, Multi Ch Stereo, Virtual) –
-  upmix modes are reached in one jump within the active group, like the official app;
+- **Control:** power, volume as a matte black metal dial (its ring glows while you turn it), mute;
   the receiver model is detected automatically
+- **Room view:** the dial sits in a floor plan with all 13 possible speaker positions.
+  Connected speakers are drawn, the ones playing right now glow gold (with sound waves), missing
+  ones are only faint outlines. The active layout (e.g. “5.1.4”) is shown under the volume.
+  The data comes straight from the receiver (speaker setup, active channels, input signal)
+- **Tap a speaker:** a small popup with its channel level (−3 / −0.5 / +0.5 / +3 dB)
+- **Input & Sound:** two large buttons below the room. “Sound” opens a sheet from the bottom:
+  first the sound mode (Movie / Music / Game / Pure), then the surround mode (Dolby Digital,
+  Dolby Surround / Atmos, Neural:X, A-DSX, Multi Ch Stereo, Stereo, Virtual, Auto, Direct, Pure Direct) –
+  each with the layout it plays; modes not possible with the current signal are greyed out.
+  Upmix modes are reached in one jump within the active group, like the official app
+- **Quick switches:** “Center +” (center channel +3 dB, tap again to undo), “Night”
+  (Dynamic Volume) and “Bass” (subwoofer level in 0.5 dB steps)
 - **Customizable (✎):** three scene buttons with your own names – input, surround mode and volume
-  via “Use current settings” – and an input bar with up to 5 inputs.
+  via “Use current settings” – and up to 5 favourite inputs (“Input” button).
   All receiver inputs are also available from the header.
   Stored in `~/.config/marantz/config.json`
 - **Volume strip** on the right, within thumb reach: tap or hold “+” and “−”,
@@ -71,6 +80,7 @@ Press `F1` or `?` in the app (or menu ☰ → “Keyboard shortcuts”) to see t
 | `N` `B` `S` | Next / previous track / stop |
 | `1` – `4` | Control, Sound & Levels, EQ, Library |
 | `I`, then a digit | Choose input |
+| `K` | Choose sound (sound mode and surround mode) |
 | `Ctrl` + `1` – `3` | Start a scene |
 | `P` twice | Receiver on / off |
 | `Esc` | One step back (popup, editor, folder) – does not quit |
