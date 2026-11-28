@@ -31,6 +31,13 @@ KIND = {"C": "center", "FL": "tower", "FR": "tower", "SL": "shelf", "SR": "shelf
         "SBL": "shelf", "SBR": "shelf", "FHL": "height", "FHR": "height", "RHL": "height",
         "RHR": "height", "SW1": "sub", "SW2": "sub"}
 # Höhenbox → Bodenbox darunter (gestrichelte Linie) und deren halbe Höhe bis zur Oberkante
+# Anzeigenamen der Plätze (KONZEPT.md); Englisch über i18n.EN
+NAMES = {"FL": "Front links", "FR": "Front rechts", "C": "Center",
+         "SL": "Surround links", "SR": "Surround rechts",
+         "SBL": "Surround hinten links", "SBR": "Surround hinten rechts",
+         "FHL": "Höhe vorne links", "FHR": "Höhe vorne rechts",
+         "RHL": "Höhe hinten links", "RHR": "Höhe hinten rechts",
+         "SW1": "Subwoofer 1", "SW2": "Subwoofer 2"}
 PARENT = {"FHL": "FL", "FHR": "FR", "RHL": "SBL", "RHR": "SBR"}
 PARENT_TOP = {"FL": 60, "FR": 60, "SBL": 33, "SBR": 33}
 HALF = {"tower": 64, "center": 72, "shelf": 38, "height": 34, "sub": 40}   # für Halo und Wellen

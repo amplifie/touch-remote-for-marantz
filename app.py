@@ -1133,9 +1133,97 @@ class App(Gtk.Window):
         bb.pack_start(button("+", lambda: self.bass_step(+0.5), "step", "big"), False, False, 0)
         bb.show_all()
         self.bass_pop.add(bb)
+        self.build_box_pop()
         self.cfg_time = 0.0
         self.render_quick()
         return box
+
+    # ----- Box antippen: Kanalpegel -----
+    BOX_STEPS = (-3, -0.5, None, +0.5, +3)        # None = Platz für den Wert
+
+    def build_box_pop(self):
+        self.box_pop = Gtk.Popover(relative_to=self.ring, position=Gtk.PositionType.BOTTOM)
+        self.box_pop_ch = None
+        vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        vb.set_border_width(14)
+        self.box_pop_cap = label("", "cap")
+        vb.pack_start(self.box_pop_cap, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        self.box_pop_btns = []
+        for d in self.BOX_STEPS:
+            if d is None:
+                self.box_pop_val = label("–", "lv-val")
+                row.pack_start(self.box_pop_val, False, False, 0)
+                continue
+            txt = ("%+g" % d).replace(".", i18n.DEC).replace("-", "−")
+            b = button(txt, lambda d=d: self.box_step(d), "step", "big")
+            self.box_pop_btns.append(b)
+            row.pack_start(b, False, False, 0)
+        vb.pack_start(row, False, False, 0)
+        self.box_pop_hint = label("", "status-sub")
+        self.box_pop_hint.set_line_wrap(True)
+        self.box_pop_hint.set_max_width_chars(34)
+        vb.pack_start(self.box_pop_hint, False, False, 0)
+        vb.show_all()
+        self.box_pop.add(vb)
+        self.box_pop.connect("closed", lambda _p: setattr(self, "box_pop_ch", None))
+
+    def box_channel(self, slot):
+        """Pegel-Kanal einer Box (Code wie bei „Klang & Pegel“) oder None."""
+        if slot.startswith("SW"):
+            return "SW" if slot == "SW1" else None
+        sp = getattr(self, "spk", None) or {}
+        return sp.get("labels", {}).get(slot, slot)
+
+    def box_at(self, x, y):
+        """Angetippte, vorhandene Box (Geister-Boxen zählen nicht) – oder None."""
+        W, H = self.ring.get_allocated_width(), self.ring.get_allocated_height()
+        states, _labels = self.room_states()
+        for slot, (bx, by, bw, bh) in raum.hit_rects(W, H).items():
+            if bx <= x <= bx + bw and by <= y <= by + bh and states.get(slot, "fehlt") != "fehlt":
+                return slot, (bx, by, bw, bh)
+        return None
+
+    def open_box_pop(self, slot, rect):
+        rc = Gdk.Rectangle()
+        rc.x, rc.y, rc.width, rc.height = (int(v) for v in rect)
+        self.box_pop.set_pointing_to(rc)
+        _W, H = self.ring.get_allocated_width(), self.ring.get_allocated_height()
+        self.box_pop.set_position(Gtk.PositionType.BOTTOM if rect[1] + rect[3] / 2 < H * 0.55
+                                  else Gtk.PositionType.TOP)
+        self.box_pop_ch = self.box_channel(slot)
+        name = _(raum.NAMES.get(slot, slot))
+        code = (getattr(self, "spk", None) or {}).get("labels", {}).get(slot, slot)
+        self.box_pop_cap.set_text(name.upper() + "  ·  " + code)
+        self.box_pop.popup()
+        self.render_box_pop()
+        if time.time() - self.cfg_time > 10:          # Pegel frisch holen (sonst aus dem Speicher)
+            self.load_settings_quiet()
+
+    def render_box_pop(self):
+        ch = getattr(self, "box_pop_ch", None)
+        if not hasattr(self, "box_pop") or not self.box_pop.get_visible():
+            return
+        v = self.cfg.get("levels", {}).get(ch) if ch else None
+        ok = v is not None and ch in dict(m.CHANNELS)
+        self.box_pop_val.set_text(m.level_db(v) if ok else "–")
+        set_cls(self.box_pop_val, "changed", ok and v != 50)
+        for b in self.box_pop_btns:
+            b.set_sensitive(ok)
+        if ok:
+            hint = ""
+        elif self.cfg_time and time.time() - self.cfg_time < 10:
+            # CV? meldet nur Kanäle, die im aktuellen Klangmodus spielen
+            hint = _("Spielt im aktuellen Klangmodus nicht – Pegel hier nicht einstellbar.")
+        else:
+            hint = _("Pegel wird gelesen …")
+        self.box_pop_hint.set_text(hint)
+        self.box_pop_hint.set_visible(bool(hint))
+
+    def box_step(self, d):
+        ch = self.box_pop_ch
+        if ch:
+            self.step_level(f"CV{ch} ", ch, d)
 
     def open_in_sheet(self):
         self.in_sheet.popup()
@@ -1374,6 +1462,7 @@ class App(Gtk.Window):
             txt = m.level_db(swl).replace(" dB", "")
         self.q_bass.set_label(_("Bass") + " " + txt)
         self.bass_val.set_text("–" if swl is None else m.level_db(swl))
+        self.render_box_pop()
 
     def load_settings_quiet(self):
         """Pegel/Dynamic Volume für die Schnellschalter holen (Fehler nur ins Protokoll)."""
@@ -3675,6 +3764,12 @@ class App(Gtk.Window):
         return math.atan2(dy, dx), math.hypot(dx, dy), r
 
     def on_ring_press(self, _w, ev):
+        _a, dist, r = self.ring_geom(ev)
+        if dist > r * 1.1:                       # außerhalb des Rings: Box angetippt?
+            hit = self.box_at(ev.x, ev.y)
+            if hit:
+                self.open_box_pop(*hit)
+                return True
         base = self.vol_base()
         if base is None:
             return False

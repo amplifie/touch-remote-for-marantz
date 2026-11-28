@@ -92,6 +92,11 @@ EN = {
     "Subwoofer": "Subwoofer", "Surround links": "Surround left", "Surround rechts": "Surround right",
     "Höhe vorne links": "Front height left", "Höhe vorne rechts": "Front height right",
     "Höhe hinten links": "Rear height left", "Höhe hinten rechts": "Rear height right",
+    "Surround hinten links": "Surround back left", "Surround hinten rechts": "Surround back right",
+    "Subwoofer 1": "Subwoofer 1", "Subwoofer 2": "Subwoofer 2",
+    "Spielt im aktuellen Klangmodus nicht – Pegel hier nicht einstellbar.":
+        "Silent in the current sound mode – level can't be set here.",
+    "Pegel wird gelesen …": "Reading level …",
     # --- EQ ---
     "KLANGREGELUNG": "TONE CONTROL", "Bass / Höhen": "Bass / Treble", "Bass": "Bass",
     "Höhen": "Treble", "GRAFIK-EQ": "GRAPHIC EQ", "Grafik-EQ": "Graphic EQ",
