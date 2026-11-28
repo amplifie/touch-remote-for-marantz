@@ -38,7 +38,7 @@ INPUTS = [("SITV", "TV Audio"), ("SIGAME", "Game"), ("SISERVER", "Mediaserver")]
 
 MODES = [("MSAUTO", "Auto", "auto"), ("MSSTEREO", "Stereo", "stereo"),
          ("MSDIRECT", "Direct", "direct"), ("MSPURE DIRECT", "Pure Direct", "pure"),
-         ("MSDOLBY DIGITAL", "Dolby", "dolby"), ("MSDOLBY SURROUND", "Dolby Surround", "ds"),
+         ("MSDOLBY DIGITAL", "Dolby", "dolby"), ("MSDOLBY SURROUND", "Dolby Surround / Atmos", "ds"),
          ("MSDTS SURROUND", "DTS", "dts"), ("MSNEURAL:X", "Neural:X", "neuralx"),
          ("MSAUDYSSEY DSX", "A-DSX", "dsx"), ("MSMCH STEREO", "Multi Ch Stereo", "mch"),
          ("MSVIRTUAL", "Virtual", "virtual")]
