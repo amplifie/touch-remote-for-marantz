@@ -549,6 +549,9 @@ def sources() -> list:
 
 
 # ---------- Jetzt läuft ----------
+TELNET_MAX = 64 * 1024
+
+
 def _telnet(queries: list, until: bytes, wait: float = 2.5) -> str:
     """Kurz per Telnet verbinden, Fragen stellen, Antworten sammeln."""
     _ensure_receiver()
@@ -571,6 +574,8 @@ def _telnet(queries: list, until: bytes, wait: float = 2.5) -> str:
                 if not d:
                     break
                 buf += d
+                if len(buf) > TELNET_MAX:    # echte Antworten sind wenige KB
+                    break
         finally:
             s.close()
     return buf.decode("utf-8", errors="ignore")
@@ -1038,6 +1043,8 @@ def settings() -> dict:
                 if not d:
                     break
                 buf += d
+                if len(buf) > TELNET_MAX:    # echte Antworten sind wenige KB
+                    break
         finally:
             s.close()
 

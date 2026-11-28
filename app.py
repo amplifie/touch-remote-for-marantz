@@ -1472,6 +1472,9 @@ class App(Gtk.Window):
 
     def center_boost(self):
         """Center-Kanal um CENTER_BOOST dB anheben; nochmal tippen = alter Wert zurück."""
+        if getattr(self, "_center_busy", False):
+            return                                     # schnelles Doppeltippen: erst fertig werden
+        self._center_busy = True
         prev = self.center_prev
         set_cls(self.q_center, "sel", prev is None)         # sofort sichtbar
 
@@ -1486,6 +1489,7 @@ class App(Gtk.Window):
             return None
 
         def done(new_prev):
+            self._center_busy = False
             self.center_prev = new_prev
             cfg = m.load_config()
             if new_prev is None:
@@ -1498,6 +1502,7 @@ class App(Gtk.Window):
             return False
 
         def failed(e):
+            self._center_busy = False
             self.render_quick()
             self.show_err(e)
             return False
